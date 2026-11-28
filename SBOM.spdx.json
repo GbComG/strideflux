@@ -3,12 +3,12 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "StrideFlux-Windows-r5",
-  "documentNamespace": "https://spdx.org/spdxdocs/strideflux-windows-r5-3da707d47d7794a3c16d0dd3c4b924245fcf135cf430adbcb19463d5837ca538",
+  "documentNamespace": "https://spdx.org/spdxdocs/strideflux-windows-r5-d64dc58e879f10105d10a06cea681e161fc4ba8a1a1d2628ef608ee852509dad",
   "creationInfo": {
     "creators": [
       "Tool: StrideFlux release inventory"
     ],
-    "created": "2026-11-28T10:47:11Z"
+    "created": "2026-11-28T11:36:54Z"
   },
   "documentDescribes": [
     "SPDXRef-StrideFluxInstaller"
@@ -27,7 +27,7 @@
       "checksums": [
         {
           "algorithm": "SHA256",
-          "checksumValue": "3da707d47d7794a3c16d0dd3c4b924245fcf135cf430adbcb19463d5837ca538"
+          "checksumValue": "d64dc58e879f10105d10a06cea681e161fc4ba8a1a1d2628ef608ee852509dad"
         }
       ]
     },

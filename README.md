@@ -12,7 +12,7 @@ StrideFlux 是源于跑者需求的开源运动数据项目。它把手动导入
 
 从 [GitHub Releases](https://github.com/GbComG/strideflux/releases/tag/v1.5.0) 下载 StrideFlux-Setup.exe。文件未签名，Windows 可能显示未知发布者。安装后通过「长风赴遥 · StrideFlux」快捷方式启动，服务就绪时打开默认浏览器。Windows 版自带运行时，使用 127.0.0.1:8765。用户数据库位于 %LOCALAPPDATA%\RunnerData\data\runnerdata.db，故障日志位于同一数据目录的 logs 子目录。
 
-原有安装身份与默认安装目录沿用 RunnerData 1.5.0。安装保留了旧版升级标识。负责人已在 Windows 11 虚拟机验收安装、使用、卸载、重装及用户数据库保留，数据源配置也已确认保留。[发行说明与安装包指纹](RELEASE_NOTES.md)
+原有安装身份与默认安装目录沿用 RunnerData 1.5.0。安装保留了旧版升级标识。负责人已在 Windows 11 虚拟机验收原始 r5 的安装、使用、卸载、重装及数据和数据源配置保留。公开构件移除了一条冻结程序内的开发机路径，并已完成打包运行回归。该重打包构件的虚拟机安装尚未重复验收。[发行说明与安装包指纹](RELEASE_NOTES.md)
 
 ## 从源码运行
 

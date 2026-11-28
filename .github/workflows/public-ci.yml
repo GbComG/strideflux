@@ -36,6 +36,7 @@ jobs:
           $env:PYTHONUTF8 = '1'
           $env:RUNNERDATA_HOME = Join-Path $root 'home'
           $env:RUNNERDATA_TEST_TMP = Join-Path $root 'phase1'
+          $env:RUNNERDATA_TEST_PRIVATE_ROOT = Join-Path $root 'native-evidence'
           $env:RUNNERDATA_SQLITE_TEST_ISOLATED = '1'
           $env:RUNNERDATA_COROS_PROXY = ''
           $env:DATABASE_URL = 'sqlite:///' + (Join-Path $root 'phase1.sqlite').Replace('\', '/')

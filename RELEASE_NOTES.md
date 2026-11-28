@@ -13,11 +13,11 @@
 |---|---|
 | 产品版本 | 1.5.0 |
 | 文件 | StrideFlux-Setup.exe |
-| 大小 | 75,421,787 字节 |
-| SHA-256 | 3da707d47d7794a3c16d0dd3c4b924245fcf135cf430adbcb19463d5837ca538 |
+| 大小 | 75,422,179 字节 |
+| SHA-256 | d64dc58e879f10105d10a06cea681e161fc4ba8a1a1d2628ef608ee852509dad |
 | Windows Authenticode | 未签名，Windows 可能显示未知发布者 |
 
-负责人在 Windows 11 虚拟机完成了安装、使用、卸载和重装，确认用户数据库保留、数据源配置未受损。SQLite 文件位于 %LOCALAPPDATA%\RunnerData\data\runnerdata.db，本地日志位于 %LOCALAPPDATA%\RunnerData\logs。
+负责人已在 Windows 11 虚拟机验收原始 r5 的安装、使用、卸载、重装及数据和数据源配置保留。此公开构件移除了冻结程序内的一条开发机路径，产品逻辑保持一致。重新构建的安装包已通过宿主机打包运行回归，尚未对这个新哈希重复虚拟机安装。SQLite 文件位于 %LOCALAPPDATA%\RunnerData\data\runnerdata.db，本地日志位于 %LOCALAPPDATA%\RunnerData\logs。
 
 ## 预览范围
 

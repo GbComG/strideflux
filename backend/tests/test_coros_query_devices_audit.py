@@ -74,15 +74,18 @@ def private_root(tmp_path_factory):
     # 受限环境下 `%TEMP%` 不可写时 conftest 会把 pytest 临时根固定到仓库内，
     # 而 `tmp_path_factory` 正是在其下建目录，会让该守卫必然拒绝；
     # 这里显式在用户本地目录下开一个独立目录，避免测试受临时目录位置影响。
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RunnerData" / "pytest-private"
+    configured_base = os.environ.get("RUNNERDATA_TEST_PRIVATE_ROOT")
+    base = (Path(configured_base) if configured_base else
+            Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RunnerData" / "pytest-private")
     base.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix="coros-private-", dir=base))
+    root = Path(tempfile.mkdtemp(prefix="coros-private-", dir=base.resolve(strict=True)))
     if os.name == "nt":
         script = r"""
 $ErrorActionPreference = 'Stop'
 $principal = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $directory = [System.IO.DirectoryInfo]::new($env:RUNNERDATA_COROS_TEST_PRIVATE_ROOT)
-$acl = $directory.GetAccessControl([Security.AccessControl.AccessControlSections]::Access)
+$acl = $directory.GetAccessControl([Security.AccessControl.AccessControlSections]'Access,Owner')
+$acl.SetOwner($principal)
 $acl.SetAccessRuleProtection($true, $false)
 foreach ($entry in $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) {
     $acl.PurgeAccessRules($entry.IdentityReference)
@@ -91,6 +94,10 @@ $rule = [Security.AccessControl.FileSystemAccessRule]::new(
     $principal, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
 $acl.AddAccessRule($rule)
 $directory.SetAccessControl($acl)
+$written = $directory.GetAccessControl([Security.AccessControl.AccessControlSections]::Owner)
+if ($written.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $principal.Value) {
+    throw "Synthetic evidence directory ownership differs from the test runner identity."
+}
 """
         shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         provision = subprocess.run(
