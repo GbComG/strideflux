@@ -483,6 +483,7 @@ paths:
                 since: { type: string, format: date-time }
                 until: { type: string, format: date-time }
                 full: { type: boolean, default: false }
+                approval_flow_id: { type: string, format: uuid }
                 scope:
                   type: string
                   enum: [activities, health]
@@ -496,6 +497,55 @@ paths:
               schema: { $ref: '#/components/schemas/SyncJob' }
         '409':
           description: 该数据源已有同步任务在执行（sync_in_progress）
+
+  /sources/{id}/sync-approvals/{flow_id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+      - { name: flow_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [sources]
+      summary: 查看当前单项厂商读取确认
+      responses:
+        '200':
+          description: 当前状态与读取参数
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncApprovalState' }
+        '403': { description: 需要本机桌面会话 }
+        '404': { description: 确认不存在或已结束 }
+    post:
+      tags: [sources]
+      summary: 批准或拒绝当前单项读取
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, decision, provider, tool, schema_hash, arguments_hash]
+              properties:
+                challenge_id: { type: string, format: uuid }
+                decision: { type: string, enum: [approve, reject] }
+                provider: { type: string, enum: [garmin, coros] }
+                tool: { type: string }
+                schema_hash: { type: string }
+                arguments_hash: { type: string }
+      responses:
+        '200':
+          description: 当前确认状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncApprovalState' }
+        '403': { description: 需要桌面会话和同源请求 }
+        '404': { description: 确认不存在或已结束 }
+        '409': { description: 已过期、已处理或与读取不匹配 }
+    delete:
+      tags: [sources]
+      summary: 取消当前确认和剩余读取
+      responses:
+        '204': { description: 已请求取消 }
+        '403': { description: 需要桌面会话和同源请求 }
+        '404': { description: 确认不存在或已结束 }
 
   /sources/{id}/sync-jobs:
     get:
@@ -3799,6 +3849,27 @@ components:
         logged_out: { type: boolean, description: 本机令牌是否已删除或原本就不存在 }
         remote_revoked: { type: boolean, description: 官方撤销端点是否返回 2xx；false 不影响本机删除 }
 
+    SyncApprovalState:
+      type: object
+      required: [state, challenge]
+      properties:
+        state: { type: string, enum: [CONNECTED, APPROVAL_REQUIRED, APPROVED, SYNCING, SYNCED, FAILED, CANCELLED] }
+        challenge:
+          type: object
+          nullable: true
+          required: [id, provider, tool, category, schema_hash, arguments_hash, endpoint_hash, arguments, schema, purpose]
+          properties:
+            id: { type: string, format: uuid }
+            provider: { type: string, enum: [garmin, coros] }
+            tool: { type: string }
+            category: { type: string }
+            schema_hash: { type: string }
+            arguments_hash: { type: string }
+            endpoint_hash: { type: string }
+            arguments: { type: object, additionalProperties: true }
+            schema: { type: object, additionalProperties: true }
+            purpose: { type: string, enum: [activities, health] }
+
     SyncJob:
       type: object
       properties:
@@ -3806,6 +3877,7 @@ components:
         data_source_id: { type: integer }
         trigger_type: { type: string, enum: [manual, agent, scheduled, manual_import] }
         status: { type: string, enum: [pending, running, succeeded, partial, failed, cancelled] }
+        approval_required: { type: boolean, description: 正在等待负责人确认当前读取 }
         fetched: { type: integer }
         created: { type: integer }
         updated: { type: integer }

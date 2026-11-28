@@ -59,18 +59,18 @@ beforeEach(() => {
 describe('ProfileBaselineCard 身体指标与基线', () => {
   it('回填后端档案的已有字段', async () => {
     renderCard();
-    await screen.findByLabelText('最大心率 hr_max（bpm）');
-    expect(screen.getByLabelText('最大心率 hr_max（bpm）')).toHaveValue('188');
-    expect(screen.getByLabelText('时区（IANA）')).toHaveValue('Asia/Shanghai');
+    await screen.findByLabelText('最大心率（bpm）');
+    expect(screen.getByLabelText('最大心率（bpm）')).toHaveValue('188');
+    expect(screen.getByLabelText('时区')).toHaveValue('Asia/Shanghai');
     expect(screen.getByLabelText('展示单位')).toHaveValue('metric');
     expect(screen.getByLabelText('一周起始')).toHaveValue('1');
   });
 
   it('保存时回传已填基线，空数值字段省略不清空', async () => {
     renderCard();
-    await screen.findByLabelText('静息心率 hr_rest（bpm）');
+    await screen.findByLabelText('静息心率（bpm）');
 
-    fireEvent.change(screen.getByLabelText('静息心率 hr_rest（bpm）'), { target: { value: '54' } });
+    fireEvent.change(screen.getByLabelText('静息心率（bpm）'), { target: { value: '54' } });
     fireEvent.click(screen.getByRole('button', { name: '保存基线' }));
 
     await waitFor(() => {
@@ -91,9 +91,9 @@ describe('ProfileBaselineCard 身体指标与基线', () => {
 
   it('前端预检拦截越界心率，不发起请求', async () => {
     renderCard();
-    await screen.findByLabelText('最大心率 hr_max（bpm）');
+    await screen.findByLabelText('最大心率（bpm）');
 
-    fireEvent.change(screen.getByLabelText('最大心率 hr_max（bpm）'), { target: { value: '400' } });
+    fireEvent.change(screen.getByLabelText('最大心率（bpm）'), { target: { value: '400' } });
     fireEvent.click(screen.getByRole('button', { name: '保存基线' }));
 
     expect(await screen.findByText('最大心率需在 60–260 bpm 之间')).toBeInTheDocument();
@@ -105,8 +105,8 @@ describe('ProfileBaselineCard 身体指标与基线', () => {
     await screen.findByLabelText('心率区间模型');
 
     fireEvent.change(screen.getByLabelText('心率区间模型'), { target: { value: 'karvonen' } });
-    const warning = await screen.findByText(/当前模型还缺/);
-    expect(warning.textContent).toContain('静息心率 hr_rest');
+    const warning = await screen.findByText(/即可查看心率区间分布/);
+    expect(warning.textContent).toContain('静息心率');
   });
 
   it('保存成功后新时区即时写入共享缓存，无需刷新页面', async () => {
@@ -119,7 +119,7 @@ describe('ProfileBaselineCard 身体指标与基线', () => {
     await screen.findByTestId('tz-probe');
     expect(screen.getByTestId('tz-probe')).toHaveTextContent('Asia/Shanghai');
 
-    fireEvent.change(screen.getByLabelText('时区（IANA）'), { target: { value: 'Asia/Tokyo' } });
+    fireEvent.change(screen.getByLabelText('时区'), { target: { value: 'Asia/Tokyo' } });
     fireEvent.click(screen.getByRole('button', { name: '保存基线' }));
 
     await waitFor(() => {

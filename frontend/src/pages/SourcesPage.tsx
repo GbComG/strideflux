@@ -11,9 +11,9 @@ import type { SourceSyncState } from '../components/SourceStatusList';
 import TrainingSyncSummary from '../components/TrainingSyncSummary';
 import StatusBadge from '../components/StatusBadge';
 import TimeZoneBadge from '../components/TimeZoneBadge';
-import Card from '../components/Card';
 import GarminSidecarCard from '../features/sources/GarminSidecarCard';
 import CorosAuthorizationCard from '../features/sources/CorosAuthorizationCard';
+import SyncApprovalCard from '../features/sources/SyncApprovalCard';
 import { DISABLED_CAPABILITIES } from '../api/capabilities';
 import { translate, useI18n, type MessageKey } from '../i18n';
 
@@ -68,15 +68,28 @@ function jobState(job: SyncJob): SourceSyncState {
     const codes = new Set([job.error_code, ...healthIssues, ...(job.events ?? [])
       .filter((event) => event.level === 'warning' || event.level === 'error')
       .map((event) => event.code)].filter(Boolean));
-    return { status: 'partial', jobId: job.id, label: [jobSuccessLabel(job), ...codes].join(' · ') };
+    return { status: 'partial', jobId: job.id, label: translate('sourcesPage.partial') + ' ' + jobSuccessLabel(job),
+      diagnostic: [...codes].join(' · ') };
   }
   const healthIssues = Object.entries(job.health?.issues ?? {}).map(([tool, code]) => `${tool} ${code}`);
   const detail = [job.error_code, job.error_message, ...healthIssues].filter(Boolean).join(' · ')
     || translate('sourcesPage.unknownError');
   return {
-    status: 'failed',
-    label: translate('sourcesPage.jobFailed', { id: job.id, status: job.status, detail }),
+    status: job.status === 'cancelled' ? 'cancelled' : 'failed',
+    label: syncProblem(job.error_code),
+    diagnostic: detail,
   };
+}
+
+export function syncProblem(code?: string | null): string {
+  if (code === 'OWNER_APPROVAL_TIMEOUT') return translate('sourcesPage.approvalTimedOut');
+  if (code === 'OWNER_APPROVAL_REJECTED' || code === 'OWNER_APPROVAL_CANCELLED') {
+    return translate('sourcesPage.approvalCancelled');
+  }
+  if (code === 'OWNER_APPROVAL_REQUIRED') return translate('sourcesPage.approvalMissing');
+  if (code === 'TRANSPORT_ERROR' || code === 'GARMIN_SIDECAR_NOT_READY') return translate('sourcesPage.connectionLost');
+  if (code === 'MCP_APPROVAL_INTERRUPTED') return translate('sourcesPage.approvalInterrupted');
+  return translate('sourcesPage.syncFailed');
 }
 
 /** 数据源页：Garmin 本机服务 → 来源状态与手动同步 → 同步结果 → 501 说明。 */
@@ -88,15 +101,19 @@ export default function SourcesPage() {
   const sourceCapabilities = DISABLED_CAPABILITIES.filter((item) => item.path.startsWith('/sources'));
   const [syncStates, setSyncStates] = useState<Record<string, SourceSyncState>>({});
   const [summaryRefreshKey, setSummaryRefreshKey] = useState(0);
+  const [flows, setFlows] = useState<Record<number, string>>({});
 
   const handleSync = async (source: DataSource, scope?: 'health') => {
+    if (flows[source.id]) return;
+    const flowId = crypto.randomUUID();
+    setFlows((previous) => ({ ...previous, [source.id]: flowId }));
     setSyncStates((previous) => ({
       ...previous,
       [String(source.id)]: { status: 'syncing' },
     }));
 
     try {
-      const job = await (scope ? triggerSync(source.id, { scope }) : triggerSync(source.id));
+      const job = await triggerSync(source.id, { scope, approvalFlowId: flowId, timeoutMs: 30 * 60_000 });
       setSyncStates((previous) => ({
         ...previous,
         [String(source.id)]: jobState(job),
@@ -107,8 +124,15 @@ export default function SourcesPage() {
       const apiError = ApiError.from(cause);
       setSyncStates((previous) => ({
         ...previous,
-        [String(source.id)]: { status: 'failed', label: syncFailureLabel(apiError) },
+        [String(source.id)]: { status: 'failed', label: conflictReason(apiError) ?? syncProblem(apiError.code),
+          diagnostic: syncFailureLabel(apiError) },
       }));
+    } finally {
+      setFlows((previous) => {
+        const next = { ...previous };
+        delete next[source.id];
+        return next;
+      });
     }
   };
 
@@ -118,7 +142,6 @@ export default function SourcesPage() {
         eyebrow={t('dataLayout.eyebrow')}
         title={t('sourcesPage.title')}
         description={t('sourcesPage.description')}
-        badge={<StatusBadge variant="neutral">{t('sourcesPage.badge')}</StatusBadge>}
         actions={
           <TimeZoneBadge
             timeZone={timeZoneState.timeZone}
@@ -132,6 +155,10 @@ export default function SourcesPage() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)] xl:items-start">
         <div className="min-w-0 space-y-5">
           <CorosAuthorizationCard onChanged={reload} />
+          {Object.entries(flows).map(([sourceId, flowId]) => (
+            <SyncApprovalCard key={flowId} sourceId={Number(sourceId)} flowId={flowId}
+              sourceName={data?.items.find((source) => source.id === Number(sourceId))?.name} />
+          ))}
 
           <SourceStatusList
             sources={data?.items ?? []}
@@ -163,8 +190,9 @@ export default function SourcesPage() {
             onRegistered={reload}
           />
 
-          <Card title={t('sourcesPage.unimplementedTitle')} description={t('sourcesPage.unimplementedDescription')}>
-            <ul className="space-y-3 text-caption text-ink-secondary">
+          <details className="rounded-panel border border-line bg-surface px-4 py-3 text-caption">
+            <summary className="cursor-pointer font-medium">{t('sourcesPage.diagnostics')}</summary>
+            <ul className="mt-3 space-y-2 text-ink-secondary">
               {sourceCapabilities.map((item) => {
                 const reasonKey = CAPABILITY_REASON_KEYS[`${item.method} ${item.path}`];
                 return (
@@ -179,8 +207,7 @@ export default function SourcesPage() {
                 );
               })}
             </ul>
-            <p className="mt-4 border-t border-line pt-3 text-[11px] text-ink-muted">{t('sourcesPage.unimplementedNote')}</p>
-          </Card>
+          </details>
         </div>
       </div>
     </div>

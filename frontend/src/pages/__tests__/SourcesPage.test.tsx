@@ -4,7 +4,9 @@ import SourcesPage from '../SourcesPage';
 import { ToastProvider } from '../../components/Toast';
 import { ApiError, request } from '../../api/client';
 import {
+  decideSyncApproval,
   getCorosOAuthStatus,
+  getSyncApproval,
   listSources,
   listSyncJobs,
   startCorosOAuth,
@@ -23,6 +25,9 @@ vi.mock('../../api/sources', () => ({
   listSources: vi.fn(),
   listSyncJobs: vi.fn(),
   triggerSync: vi.fn(),
+  getSyncApproval: vi.fn(),
+  decideSyncApproval: vi.fn(),
+  cancelSyncApproval: vi.fn(),
   getCorosOAuthStatus: vi.fn(),
   startCorosOAuth: vi.fn(),
   testCorosConnection: vi.fn(),
@@ -99,6 +104,7 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getSyncApproval).mockResolvedValue({ state: 'CONNECTED', challenge: null });
   vi.mocked(request).mockResolvedValue({ state: 'not_bundled', bundled: false });
   listSourcesMock.mockResolvedValue({ items: [source], total: 1 });
   listSyncJobsMock.mockResolvedValue({ items: [succeededJob], total: 1 });
@@ -123,7 +129,7 @@ describe('SourcesPage 手动同步', () => {
     fireEvent.click(button);
 
     await waitFor(() => expect(triggerSyncMock).toHaveBeenCalledTimes(1));
-    expect(triggerSyncMock).toHaveBeenCalledWith(1);
+    expect(triggerSyncMock).toHaveBeenCalledWith(1, expect.objectContaining({ approvalFlowId: expect.any(String) }));
     expect(request).toHaveBeenCalledWith('/desktop/garmin-sidecar', { signal: expect.any(AbortSignal) });
     expect(request).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByText(/任务 #12 完成：活动新增 2/)).toBeInTheDocument());
@@ -138,7 +144,7 @@ describe('SourcesPage 手动同步', () => {
     const button = await screen.findByRole('button', { name: '同步' });
     fireEvent.click(button);
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '同步中…' })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: '处理同步请求…' })).toBeDisabled());
 
     await act(async () => {
       resolve(succeededJob);
@@ -174,11 +180,12 @@ describe('SourcesPage 手动同步', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '同步' }));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('AUTH_REQUIRED'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('同步未完成'));
+    expect(screen.getByText(/AUTH_REQUIRED.*Garmin 授权缺失/).closest('details')).not.toHaveAttribute('open');
     expect(screen.queryByText(/任务 #12 完成/)).not.toBeInTheDocument();
   });
 
-  it('非 Garmin 数据源不发送同步请求', async () => {
+  it('已连接的 COROS 使用同一逐项确认入口', async () => {
     listSourcesMock.mockResolvedValue({
       items: [{ ...source, id: 2, source_type: 'coros_mcp', name: 'COROS 主源' }],
       total: 1,
@@ -186,9 +193,9 @@ describe('SourcesPage 手动同步', () => {
     renderPage();
 
     const button = await screen.findByRole('button', { name: '同步' });
-    expect(button).toBeDisabled();
+    expect(button).toBeEnabled();
     fireEvent.click(button);
-    expect(triggerSyncMock).not.toHaveBeenCalled();
+    expect(triggerSyncMock).toHaveBeenCalledWith(2, expect.objectContaining({ approvalFlowId: expect.any(String) }));
   });
 });
 
@@ -236,8 +243,30 @@ it('uses the same sync route with a health scope and shows provider issues', asy
   });
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: '健康同步' }));
-  await waitFor(() => expect(triggerSyncMock).toHaveBeenCalledWith(1, { scope: 'health' }));
+  await waitFor(() => expect(triggerSyncMock).toHaveBeenCalledWith(1, expect.objectContaining({ scope: 'health' })));
   expect(await screen.findByText(/get_hrv_data HEALTH_SHAPE_INVALID/)).toBeInTheDocument();
+});
+
+it('显示本次参数，点击后才把当前绑定提交给负责人确认接口', async () => {
+  let finish!: (job: SyncJob) => void;
+  triggerSyncMock.mockReturnValueOnce(new Promise<SyncJob>((resolve) => { finish = resolve; }));
+  const challenge = {
+    id: '2f86e37abcf64884b60d8f336757fe2f', provider: 'garmin', tool: 'get_hrv_data',
+    category: 'sleep_hrv', schema_hash: 'b'.repeat(64), arguments_hash: 'e'.repeat(64),
+    arguments: { date: '2026-11-25', return_timeseries: true },
+    schema: { type: 'object' }, purpose: 'health',
+  } as const;
+  vi.mocked(getSyncApproval).mockResolvedValue({ state: 'APPROVAL_REQUIRED', challenge });
+  vi.mocked(decideSyncApproval).mockResolvedValue({ state: 'APPROVED', challenge: null });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: '健康同步' }));
+  const approve = await screen.findByRole('button', { name: '批准本次读取' });
+  expect(screen.getByText('return_timeseries')).toBeVisible();
+  expect(screen.getByText('"2026-11-25"')).toBeVisible();
+  expect(decideSyncApproval).not.toHaveBeenCalled();
+  fireEvent.click(approve);
+  await waitFor(() => expect(decideSyncApproval).toHaveBeenCalledWith(1, expect.any(String), challenge, 'approve'));
+  await act(async () => finish(succeededJob));
 });
 
 

@@ -28,7 +28,7 @@ describe('SourceStatusList', () => {
     expect(screen.getAllByText('最近同步：—')).toHaveLength(8);
   });
 
-  it('只对已接入的 Garmin 源启用同步，COROS / manual 明确禁用', () => {
+  it('按数据源状态启用两个厂商的同步，默认界面无接口说明', () => {
     render(<SourceStatusList {...baseProps} onSync={() => {}} />);
     const buttons = screen.getAllByRole('button', { name: '同步' });
     expect(buttons).toHaveLength(8);
@@ -37,8 +37,7 @@ describe('SourceStatusList', () => {
     expect(buttons[0]).toBeDisabled();
     expect(buttons[1]).toBeEnabled();
     expect(buttons[7]).toBeDisabled(); // 已停用的 Garmin 源也不可同步
-    expect(screen.getAllByTitle('COROS 活动同步需负责人授权')).toHaveLength(4);
-    expect(screen.getByText(/PATCH \/ DELETE 仍为 501/)).toBeInTheDocument();
+    expect(screen.queryByText(/PATCH \/ DELETE 仍为 501/)).not.toBeInTheDocument();
   });
 
   it('点击 Garmin 源只调用一次 onSync，不伪造成功文案', () => {
@@ -60,7 +59,7 @@ describe('SourceStatusList', () => {
         syncStates={{ '2': { status: 'syncing' } }}
       />,
     );
-    expect(screen.getByRole('button', { name: '同步中…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '处理同步请求…' })).toBeDisabled();
 
     rerender(
       <SourceStatusList

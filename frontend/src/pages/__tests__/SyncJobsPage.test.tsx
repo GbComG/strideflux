@@ -100,6 +100,7 @@ describe('SyncJobsPage 多数据源任务聚合', () => {
       };
       return Promise.resolve(jobList([failed]));
     });
+    vi.mocked(listSyncLogs).mockResolvedValue({ items: [], total: 0 });
 
     renderPage();
 
@@ -121,7 +122,10 @@ describe('SyncJobsPage 多数据源任务聚合', () => {
 
     expect(screen.getAllByText('COROS 手表')).toHaveLength(2);
     expect(screen.getByText('Garmin 设备')).toBeInTheDocument();
-    expect(screen.getByText('连接超时：未在超时时间内收到响应')).toBeInTheDocument();
+    expect(screen.getByText('同步未完成，请查看详细原因。')).toBeInTheDocument();
+    expect(screen.queryByText(/连接超时：未在超时时间内收到响应/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /#201/ }));
+    expect(screen.getByText(/连接超时：未在超时时间内收到响应/)).toBeInTheDocument();
   });
 
   it('展开任务行按需拉取事件日志，收起后再次展开不重复请求', async () => {

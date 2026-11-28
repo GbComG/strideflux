@@ -55,8 +55,8 @@ export interface SourceStatusListProps {
 export type SourceSyncState =
   | { status: 'syncing' }
   | { status: 'success'; jobId: number; label: string }
-  | { status: 'partial'; jobId: number; label: string }
-  | { status: 'failed'; label: string };
+  | { status: 'partial'; jobId: number; label: string; diagnostic?: string }
+  | { status: 'failed' | 'cancelled'; label: string; diagnostic?: string };
 
 function syncStateFor(
   syncStates: Record<string, SourceSyncState> | undefined,
@@ -66,12 +66,14 @@ function syncStateFor(
 }
 
 function unsupportedReason(source: DataSource): string | null {
-  if (source.source_type === 'garmin_mcp') {
+  if (source.source_type === 'garmin_mcp' || source.source_type === 'coros_mcp') {
     if (!source.is_enabled || source.status === 'disabled') return translate('sourceStatus.reasonDisabled');
     if (source.status === 'syncing') return translate('sourceStatus.reasonSyncing');
+    if (source.source_type === 'coros_mcp' && source.status !== 'connected') {
+      return translate('sourceStatus.reasonConnection');
+    }
     return null;
   }
-  if (source.source_type === 'coros_mcp') return translate('sourceStatus.reasonCoros');
   return translate('sourceStatus.reasonManual');
 }
 
@@ -91,8 +93,6 @@ export default function SourceStatusList({
   return (
     <Card
       title={t('sourceStatus.title')}
-      description={t('sourceStatus.description')}
-      actions={<span className="text-caption text-ink-muted">{t('sourceStatus.actions')}</span>}
       padding="md"
     >
       {loading ? (
@@ -110,17 +110,16 @@ export default function SourceStatusList({
             const state = syncStateFor(syncStates, source.id);
             const reason = unsupportedReason(source);
             const syncing = state?.status === 'syncing';
-            const healthReady = source.source_type === 'garmin_mcp' ? !reason
-              : source.is_enabled && source.status === 'connected';
+            const healthReady = !reason;
             return (
-              <li key={source.id} className="bg-surface-sunken/50 px-4 py-3">
+              <li key={source.id} className="bg-surface-sunken/50 px-4 py-4">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span className="text-body font-medium text-ink">{source.name}</span>
-                  <span className="text-[11px] text-ink-muted">{formatSource(source.source_type)}</span>
+                  <span className="text-caption text-ink-muted">{formatSource(source.source_type)}</span>
                   <StatusBadge variant={variant} dot>
                     {label}
                   </StatusBadge>
-                  <span className="ml-auto text-[11px] text-ink-muted tabular">
+                  <span className="text-caption text-ink-muted tabular sm:ml-auto">
                     {t('sourceStatus.lastSynced', {
                       value: timeZoneReady ? formatDateTimeInTimeZone(source.last_synced_at, timeZone) : EMPTY_VALUE,
                     })}
@@ -144,18 +143,23 @@ export default function SourceStatusList({
                 </div>
                 {state && state.status !== 'syncing' ? (
                   <p
-                    className={`mt-1.5 text-[11px] ${state.status === 'failed' ? 'text-danger' : 'text-ink-secondary'}`}
+                    className={`mt-2 text-caption ${state.status === 'failed' ? 'text-danger' : 'text-ink-secondary'}`}
                     role={state.status === 'failed' ? 'alert' : 'status'}
                   >
                     {state.label}
                   </p>
                 ) : null}
+                {state && 'diagnostic' in state && state.diagnostic && (
+                  <details className="mt-2 text-caption text-ink-secondary">
+                    <summary className="cursor-pointer">{t('sourcesPage.diagnostics')}</summary>
+                    <p className="mt-2 break-words">{state.diagnostic}</p>
+                  </details>
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      <p className="mt-4 text-[11px] text-ink-muted">{t('sourceStatus.footnote')}</p>
     </Card>
   );
 }

@@ -61,13 +61,16 @@ export default function AgentPage() {
         </Card>
 
         <div className="space-y-3">
-          <AgentToolList />
           <Link to="/training-plans" className="block text-caption text-accent hover:text-accent-strong">
             {t('trainingPlans.title')}
           </Link>
           <button type="button" aria-expanded={memoryOpen} className="text-caption text-accent"
             onClick={() => setMemoryOpen((open) => !open)}>{t('agentPage.manageTrainingMemory')}</button>
           {memoryOpen && <TrainingMemoryCard />}
+          <details className="rounded-panel border border-line bg-surface p-3 text-caption">
+            <summary className="cursor-pointer font-medium">{t('agentToolList.registeredTools')}</summary>
+            <div className="mt-3"><AgentToolList /></div>
+          </details>
         </div>
       </div>
     </div>

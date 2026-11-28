@@ -36,6 +36,7 @@ from app.repository import sync as sync_repo
 from app.services.activity_substructures import persist_substructures
 from app.services.analysis import resolve_user_timezone
 from app.services.coros_oauth import get_coros_oauth_service
+from app.services.mcp_owner_approval import ApprovalStopped, DESKTOP_RUN, active_flow
 from app.services.normalization import NormalizationError, NormalizedRecord
 from app.services.sync_persist import (
     UpsertResult,
@@ -168,7 +169,12 @@ class SyncService:
             raise ValidationAppError("数据源未启用，定时同步不会执行")
 
         # 1) 回收心跳过期的僵尸任务（否则唯一索引会永久挡住后续同步）
-        self._reap_stale_jobs(user_id, db, data_source)
+        flow = active_flow.get()
+        if flow and (flow.user_id, flow.source_id, flow.provider, flow.scope) != (
+            user_id, data_source.id, data_source.source_type.removesuffix("_mcp"), request.scope,
+        ):
+            raise ValidationAppError("同步确认与当前数据源不匹配")
+        self._reap_stale_jobs(user_id, db, data_source, desktop_run=DESKTOP_RUN if flow else None)
 
         # 2) 并发互斥（MySQL 行锁 / SQLite 唯一索引）
         try:
@@ -187,6 +193,8 @@ class SyncService:
             )
             sync_repo.mark_job_running(user_id, db, job)
             job.checkpoint = {"heartbeat_at": _iso(_utcnow()), "phase": "started", "scope": request.scope}
+            if flow:
+                job.checkpoint = {**job.checkpoint, "mcp_desktop_run": DESKTOP_RUN}
             db.commit()
         except IntegrityError as exc:
             db.rollback()
@@ -205,6 +213,14 @@ class SyncService:
                     events=events, budget=event_budget)
 
         outcome = SyncOutcome(job_id=job.id, status="running")
+        if flow:
+            def audit(code, binding):
+                phase = "approval_required" if code == "MCP_APPROVAL_REQUESTED" else code.lower()
+                sync_repo.add_sync_event(user_id, db, sync_job_id=job.id, event_type="mcp_approval",
+                                        message=code, code=code, payload=binding)
+                self._heartbeat(db, job, phase=phase)
+
+            flow.audit = audit
         try:
             is_coros = data_source.source_type == "coros_mcp"
             connection_guard = get_coros_oauth_service().connection_update() if is_coros else nullcontext()
@@ -228,6 +244,12 @@ class SyncService:
                     stats["training"] = training
                     outcome.training_metrics = training
                     self._finish(user_id, db, job, stats, outcome)
+        except ApprovalStopped as exc:
+            db.rollback()
+            self._mark_failed(user_id, db, job, exc.code, str(exc), level="warning", status="cancelled")
+            outcome.status = "cancelled"
+            outcome.error_code = exc.code
+            outcome.error_message = str(exc)
         except ConflictError:
             db.rollback()
             self._mark_failed(user_id, db, job, "DB_LOCKED", "数据库繁忙，无法完成同步")
@@ -377,6 +399,8 @@ class SyncService:
                             f"活动详情或圈数据未完整同步（{count} 项）",
                             level="warning", code=code, events=events, budget=budget)
 
+        if flow := active_flow.get():
+            flow.check()
         self._persist(user_id, db, job, data_source, unique, stats, events, budget)
         return stats
 
@@ -470,15 +494,22 @@ class SyncService:
             since = requested_day
         self._heartbeat(db, job, phase="health")
         fetched = fetch(since, until, latest=request.since is None and request.until is None)
+        if flow := active_flow.get():
+            flow.check()
         counts = vendor_health.persist_health(user_id, db, data_source.source_type, data_source.id, fetched)
         job.checkpoint = {
             **(job.checkpoint or {}),
             "health": {**counts, "issues": fetched.issues, "start_date": since.isoformat(),
                        "end_date": until.isoformat()},
         }
+        if active_flow.get() and data_source.source_type == "coros_mcp":
+            snapshot = fetched.snapshots.get("queryFitnessAssessmentOverview")
+            if snapshot:
+                # The vendor supplies no date. Keep the observed values outside dated metrics.
+                job.checkpoint = {**job.checkpoint, "coros_fitness_snapshot": snapshot}
         saved = counts["created"] + counts["updated"] + counts["duplicate"]
         problem = bool(fetched.issues or counts["rejected"])
-        status = ("partial" if saved else "failed") if problem else "succeeded"
+        status = ("partial" if saved or job.checkpoint.get("coros_fitness_snapshot") else "failed") if problem else "succeeded"
         reasons = list(fetched.issues.values())
         code = next(iter(reasons), "HEALTH_PERSIST_REJECTED") if problem else None
         if "OWNER_APPROVAL_REQUIRED" in reasons:
@@ -527,6 +558,8 @@ class SyncService:
             trend = adapter.fetch_training_load_trend(  # type: ignore[attr-defined]
                 start_day.isoformat(), end_day.isoformat()
             )
+            if flow := active_flow.get():
+                flow.check()
             outcome = training_metrics.persist_training_load_trend(
                 user_id, db, trend, data_source_id=data_source.id,
                 fetched_at=_utcnow(),
@@ -543,6 +576,8 @@ class SyncService:
                 "failed": 0,
                 "last_synced_at": _iso(_utcnow()),
             })
+        except ApprovalStopped:
+            raise
         except Exception as exc:  # noqa: BLE001 - 子任务失败不能触发活动同步回滚
             db.rollback()
             code = (
@@ -655,9 +690,9 @@ class SyncService:
         db.commit()
 
     def _mark_failed(self, user_id: int, db: Session, job: SyncJob, code: str,
-                     message: str, *, level: str = "error") -> None:
+                     message: str, *, level: str = "error", status: str = "failed") -> None:
         try:
-            sync_repo.mark_job_finished(user_id, db, job, status="failed",
+            sync_repo.mark_job_finished(user_id, db, job, status=status,
                                         error_code=str(code)[:64], error_message=message[:512])
             self._event(user_id, db, job.id, "error", f"{code}: {message}", level=level, code=str(code)[:64])
             db.commit()
@@ -686,7 +721,8 @@ class SyncService:
         job.checkpoint = checkpoint
         db.commit()
 
-    def _reap_stale_jobs(self, user_id: int, db: Session, data_source: DataSource) -> None:
+    def _reap_stale_jobs(self, user_id: int, db: Session, data_source: DataSource, *,
+                         desktop_run: str | None = None) -> None:
         """只回收**心跳过期**的 running 任务；心跳新鲜的任务交给并发保护处理。"""
         rows = db.execute(
             select(SyncJob).where(
@@ -701,7 +737,9 @@ class SyncService:
             reference = _parse_iso(checkpoint.get("heartbeat_at")) or job.started_at or job.created_at
             if reference is None:
                 continue
-            if (now - reference).total_seconds() <= STALE_AFTER_S:
+            previous_run = checkpoint.get("mcp_desktop_run")
+            interrupted = desktop_run and previous_run and previous_run != desktop_run
+            if not interrupted and (now - reference).total_seconds() <= STALE_AFTER_S:
                 continue
             # 回收前二次确认：重新读一次状态，避免与正常收尾竞争
             db.refresh(job)
@@ -709,12 +747,12 @@ class SyncService:
                 continue
             job.status = "failed"
             job.finished_at = now
-            job.error_code = "JOB_STALE"
-            job.error_message = "任务心跳过期，判定为中断并回收"
+            job.error_code = "MCP_APPROVAL_INTERRUPTED" if interrupted else "JOB_STALE"
+            job.error_message = ("桌面应用已重启，请重新确认读取" if interrupted else "任务心跳过期，判定为中断并回收")
             sync_repo.add_sync_event(
                 user_id, db, sync_job_id=job.id, event_type="retry",
                 message=f"回收僵尸任务 {job.id}（心跳 {_iso(reference)} 已过期）",
-                level="warning", code="JOB_STALE",
+                level="warning", code=job.error_code,
             )
             reaped = True
         if reaped:

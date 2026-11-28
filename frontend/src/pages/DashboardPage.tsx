@@ -96,7 +96,6 @@ export default function DashboardPage() {
         variant="inline"
         label={t('dashboard.duration')}
         value={summary ? formatDuration(summary.total_duration_s) : null}
-        hint={summary ? t('dashboard.durationHint') : summaryState.error?.code}
       />
       <StatCard
         variant="inline"
@@ -114,7 +113,6 @@ export default function DashboardPage() {
         label={t('dashboard.avgHr')}
         value={summary && summary.hr_coverage !== null && summary.hr_coverage > 0 ? formatHeartRate(summary.avg_hr_exact ?? summary.avg_hr) : null}
         unit="bpm"
-        hint={summary ? t('hrCoverage.description') : summaryState.error?.code}
       />
     </div>
   );
@@ -146,12 +144,6 @@ export default function DashboardPage() {
                 range: summary ? `${summary.range_start_local.slice(0, 10)}–${summary.as_of_local.slice(0, 10)}` : '—',
               })}
             </span>
-            {summary ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{t('dashboard.algorithmLine', { version: summary.algorithm_version })}</span>
-              </>
-            ) : null}
           </div>
 
           <MetricHeroCard
@@ -205,7 +197,9 @@ export default function DashboardPage() {
           />
         </section>
 
-        <div className="space-y-1.5 border-t border-line pt-5 text-[11px] leading-relaxed text-ink-muted">
+        <details className="space-y-2 border-t border-line pt-4 text-caption text-ink-secondary">
+          <summary className="cursor-pointer">{t('sourcesPage.diagnostics')}</summary>
+          {summary && <p>{t('dashboard.algorithmLine', { version: summary.algorithm_version })}</p>}
           <p>
             {t('dashboard.footnote1', { summary: '/analysis/summary', volume: '/analysis/volume' })}
           </p>
@@ -215,7 +209,7 @@ export default function DashboardPage() {
               hr: summary ? formatHeartRate(summary.avg_hr_exact ?? summary.avg_hr) : '—',
             })}
           </p>
-        </div>
+        </details>
       </div>
     </div>
   );

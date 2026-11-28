@@ -85,7 +85,7 @@ describe('TrainingSyncSummary', () => {
     expect(screen.getByText(/窗口 2026-10-27～2026-11-23/)).toBeInTheDocument();
     expect(screen.getByText(/有数据 0 天/)).toBeInTheDocument();
     expect(screen.getByText(/原因 Garmin MCP 500/)).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('TRAINING_METRICS_PARTIAL');
+    expect(screen.getByText(/TRAINING_METRICS_PARTIAL/).closest('details')).not.toHaveAttribute('open');
   });
 
   it('没有训练指标结果时仍展示活动结果，不伪造训练成功', async () => {

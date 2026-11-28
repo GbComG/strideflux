@@ -37,6 +37,7 @@ const STATUS_LABEL_KEYS: Record<string, MessageKey> = {
   running: 'syncSummary.jobStatus.running',
   pending: 'syncSummary.jobStatus.pending',
   skipped: 'syncSummary.jobStatus.skipped',
+  cancelled: 'syncApproval.states.CANCELLED',
 };
 
 function activityLine(job: SyncJob, t: TFunction) {
@@ -137,7 +138,6 @@ export default function TrainingSyncSummary({
     <Card
       title={t('syncSummary.title')}
       description={t('syncSummary.description')}
-      actions={<StatusBadge variant="neutral">{t('syncSummary.badge')}</StatusBadge>}
       padding="md"
     >
       {jobsState.loading ? (
@@ -160,27 +160,32 @@ export default function TrainingSyncSummary({
                   {sourceNames.get(job.data_source_id) ?? `#${job.data_source_id}`}
                 </span>
                 <StatusBadge variant={STATUS_VARIANT[job.status] ?? 'neutral'}>
-                  {STATUS_LABEL_KEYS[job.status] ? t(STATUS_LABEL_KEYS[job.status]) : job.status}
+                  {job.approval_required ? t('syncApproval.states.APPROVAL_REQUIRED')
+                    : STATUS_LABEL_KEYS[job.status] ? t(STATUS_LABEL_KEYS[job.status]) : job.status}
                 </StatusBadge>
                 <span className="ml-auto text-[11px] text-ink-muted">
                   {timeZoneReady ? formatDateTimeInTimeZone(job.finished_at ?? job.started_at, timeZone) : '—'}
                 </span>
               </div>
               {job.scope === 'health' ? (
-                <p className="mt-1 text-[11px] text-ink-secondary">{t('sourcesPage.healthDone', {
+                <p className="mt-1 text-caption text-ink-secondary">{t('sourcesPage.healthDone', {
                   id: job.id, created: job.health?.created ?? 0,
                   updated: job.health?.updated ?? 0, duplicate: job.health?.duplicate ?? 0,
                 })}</p>
               ) : (
                 <>
-                  <p className="mt-1 text-[11px] text-ink-secondary">{activityLine(job, t)}</p>
-                  <p className="mt-0.5 text-[11px] text-ink-secondary">{trainingLine(job, t)}</p>
+                  <p className="mt-1 text-caption text-ink-secondary">{activityLine(job, t)}</p>
+                  <details className="mt-2 text-caption text-ink-secondary">
+                    <summary className="cursor-pointer">{t('syncSummary.trainingDetails')}</summary>
+                    <p className="mt-1">{trainingLine(job, t)}</p>
+                  </details>
                 </>
               )}
               {job.error_message || job.error_code ? (
-                <p className="mt-1 text-[11px] text-danger" role="alert">
-                  {t('syncSummary.overallError', { value: job.error_message ?? job.error_code })}
-                </p>
+                <details className="mt-2 text-caption text-danger">
+                  <summary className="cursor-pointer">{t('sourcesPage.diagnostics')}</summary>
+                  <p className="mt-1">{t('syncSummary.overallError', { value: job.error_message ?? job.error_code })}</p>
+                </details>
               ) : null}
             </li>
           ))}

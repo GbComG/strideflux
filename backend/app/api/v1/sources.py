@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Body, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -38,6 +39,7 @@ from app.services.source_adapter import (
     source_config,
 )
 from app.services.garmin_sidecar import MANAGED
+from app.services.mcp_owner_approval import OwnerFlow, OwnerFlows, active_flow
 from app.services.sync import SyncRequest, get_sync_service
 
 router = APIRouter(tags=["sources"])
@@ -61,6 +63,45 @@ class SyncTriggerIn(BaseModel):
     until: datetime | None = None
     full: bool = False
     scope: Literal["activities", "health"] = "activities"
+    approval_flow_id: UUID | None = None
+
+
+class SyncApprovalDecision(BaseModel):
+    challenge_id: UUID
+    decision: Literal["approve", "reject"]
+    provider: Literal["garmin", "coros"]
+    tool: str = Field(min_length=1, max_length=128)
+    schema_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    arguments_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def _desktop_owner_flows(request: Request) -> OwnerFlows:
+    flows = getattr(request.app.state, "mcp_owner_flows", None)
+    if flows is None:
+        raise AppError("请从桌面应用打开读取确认", code="OWNER_APPROVAL_REQUIRED", status_code=403)
+    return flows
+
+
+@router.get("/sources/{source_id}/sync-approvals/{flow_id}", summary="查看当前工具读取确认")
+async def sync_approval(source_id: int, flow_id: UUID, request: Request, user: CurrentUser, response: Response) -> dict:
+    flow = _desktop_owner_flows(request).get(flow_id.hex, user.user_id, source_id)
+    response.headers["Cache-Control"] = "no-store"
+    return flow.snapshot()
+
+
+@router.post("/sources/{source_id}/sync-approvals/{flow_id}", summary="确认或拒绝单次工具读取")
+async def decide_sync_approval(source_id: int, flow_id: UUID, request: Request, user: CurrentUser,
+                               payload: SyncApprovalDecision) -> dict:
+    flow = _desktop_owner_flows(request).get(flow_id.hex, user.user_id, source_id)
+    flow.decide(payload.challenge_id.hex, payload.decision,
+                payload.model_dump(exclude={"challenge_id", "decision"}))
+    return flow.snapshot()
+
+
+@router.delete("/sources/{source_id}/sync-approvals/{flow_id}", status_code=204,
+               summary="取消当前读取确认")
+async def cancel_sync_approval(source_id: int, flow_id: UUID, request: Request, user: CurrentUser):
+    _desktop_owner_flows(request).get(flow_id.hex, user.user_id, source_id).cancel()
 
 
 class CorosOAuthSourceIn(BaseModel):
@@ -137,6 +178,7 @@ def _ds_out(source: DataSource) -> dict:
 
 
 def _job_out(job) -> dict:
+    checkpoint = job.checkpoint or {}
     return {
         "id": job.id,
         "data_source_id": job.data_source_id,
@@ -155,9 +197,10 @@ def _job_out(job) -> dict:
         "finished_at": job.finished_at,
         "error_code": job.error_code,
         "error_message": job.error_message,
-        "training_metrics": (job.checkpoint or {}).get("training_metrics"),
-        "health": (job.checkpoint or {}).get("health"),
-        "scope": (job.checkpoint or {}).get("scope", "activities"),
+        "training_metrics": checkpoint.get("training_metrics"),
+        "health": checkpoint.get("health"),
+        "scope": checkpoint.get("scope", "activities"),
+        "approval_required": job.status == "running" and checkpoint.get("phase") == "approval_required",
     }
 
 
@@ -462,7 +505,7 @@ def capabilities(user: CurrentUser, db: DbSession, source_id: int) -> dict:
     summary="触发同步（唯一入口 SyncService）",
 )
 def trigger_sync(
-    user: CurrentUser, db: DbSession, source_id: int,
+    user: CurrentUser, db: DbSession, source_id: int, request: Request,
     body: SyncTriggerIn | None = Body(default=None),
 ) -> dict:
     """同步执行（非后台队列）：返回结束时任务投影，`status` 说明真实结果。
@@ -492,18 +535,22 @@ def trigger_sync(
             raise
         timezone_name = None
     apply_adapter_timezone(adapter, timezone_name)
-    outcome = get_sync_service().run_sync(
-        user.user_id, db,
-        SyncRequest(
-            data_source_id=source.id,
-            trigger_type="manual",
-            since=trigger.since,
-            until=trigger.until,
-            full=trigger.full,
-            scope=trigger.scope,
-        ),
-        adapter=adapter,
-    )
+    sync_request = SyncRequest(data_source_id=source.id, trigger_type="manual", since=trigger.since,
+                               until=trigger.until, full=trigger.full, scope=trigger.scope)
+    if trigger.approval_flow_id is None:
+        outcome = get_sync_service().run_sync(user.user_id, db, sync_request, adapter=adapter)
+    else:
+        flows = _desktop_owner_flows(request)
+        flow_id = trigger.approval_flow_id.hex
+        flow = OwnerFlow(user.user_id, source.id, source.source_type.removesuffix("_mcp"), trigger.scope)
+        flows.start(flow_id, flow)
+        token = active_flow.set(flow)
+        try:
+            outcome = get_sync_service().run_sync(user.user_id, db, sync_request, adapter=adapter)
+            flow.finish(outcome.status)
+        finally:
+            active_flow.reset(token)
+            flows.release(flow_id)
     job = sync_repo.get_sync_job(user.user_id, db, outcome.job_id)
     payload = _job_out(job) if job is not None else {
         "id": outcome.job_id, "data_source_id": source.id, "trigger_type": "manual",
@@ -545,6 +592,7 @@ def list_logs(user: CurrentUser, db: DbSession, source_id: int, job_id: int | No
                 "event_type": ev.event_type,
                 "code": ev.code,
                 "message": ev.message,
+                "approval": ev.payload if ev.event_type == "mcp_approval" else None,
                 "created_at": ev.created_at,
             }
             for ev in events

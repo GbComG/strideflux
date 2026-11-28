@@ -139,12 +139,6 @@ export default function CorosAuthorizationCard({ onChanged }: { onChanged?: () =
       actions={<StatusBadge variant={badgeVariant} dot>{stateLabel}</StatusBadge>}
     >
       {callbackError && <p role="alert">{t('corosAuth.callbackError')}</p>}
-      <div className="flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-ink-muted">
-        <span>{t('corosAuth.status', { value: stateLabel })}</span>
-        <span>{t('corosAuth.refreshToken', { value: status?.has_refresh_token ? t('corosAuth.yes') : t('corosAuth.no') })}</span>
-        <span>{t('corosAuth.expires', { value: expiryLabel(status?.expires_at ?? null) })}</span>
-        <span>{t('corosAuth.scope', { value: status?.scope ?? '—' })}</span>
-      </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="rd-btn rd-btn-primary" disabled={busy || connectionPending} onClick={() => void connect()}>
           {busy ? t('common.loading') : authorized ? t('corosAuth.reauthorize') : t('corosAuth.connect')}
@@ -173,6 +167,16 @@ export default function CorosAuthorizationCard({ onChanged }: { onChanged?: () =
         </button>
       </div>
       {error ? <p role="alert" className="mt-3 text-caption text-danger">{error}</p> : null}
+      {authorized && (
+        <details className="mt-3 text-caption text-ink-secondary">
+          <summary className="cursor-pointer">{t('sourcesPage.diagnostics')}</summary>
+          <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+            <span>{t('corosAuth.refreshToken', { value: status?.has_refresh_token ? t('corosAuth.yes') : t('corosAuth.no') })}</span>
+            <span>{t('corosAuth.expires', { value: expiryLabel(status?.expires_at ?? null) })}</span>
+            <span>{t('corosAuth.scope', { value: status?.scope ?? '—' })}</span>
+          </div>
+        </details>
+      )}
       <ConfirmDialog
         open={confirmOpen}
         destructive

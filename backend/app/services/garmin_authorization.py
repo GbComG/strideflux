@@ -29,6 +29,7 @@ class GarminAuthorization:
         self.cancelled = Event()
         self.completed = Event()
         self.returncode = None
+        self.result = None
         self.events = SimpleQueue()
         self.notify = notify
         self.phase = 0
@@ -95,8 +96,6 @@ class GarminAuthorization:
             logger.exception("garmin_authorization_transport_failed")
         finally:
             was_cancelled = self.cancelled.is_set()
-            if was_cancelled:
-                self.cancelled.set()
             try:
                 self.child.close()
             except (OSError, TimeoutExpired):
@@ -105,15 +104,14 @@ class GarminAuthorization:
             finally:
                 self.cancelled.set()
                 self.tail = ""
-                self.returncode = 1 if code is None else code
+                final_code = 1 if code is None or was_cancelled else code
+                reason, _ = self.outcome or ("garmin_auth_failed", "Garmin 授权未完成。")
+                self.result = ("garmin_auth_cancelled" if was_cancelled else
+                               "garmin_auth_succeeded" if final_code == 0 else reason)
+                logger.info(self.result, extra={"status": final_code})
+                self.notify(("garmin_closed", self.cancelled))
+                self.returncode = final_code
                 self.completed.set()
-                if not was_cancelled:
-                    success = self.returncode == 0
-                    reason, message = self.outcome or ("garmin_auth_failed", "Garmin 授权未完成。")
-                    logger.info("garmin_authorization_finished", extra={"status": self.returncode})
-                    if not success:
-                        logger.warning(reason)
-                    self.notify(("garmin_result", (success, message)))
 
     def poll(self):
         return self.returncode

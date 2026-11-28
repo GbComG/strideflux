@@ -3,7 +3,7 @@ import queue
 from pathlib import Path
 from threading import Event, Thread
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app.desktop_brand import BRAND_EN, BRAND_NAME, BRAND_ZH
 
@@ -36,6 +36,9 @@ class DesktopWindow:
         self.result = 1
         self.finished = False
         self.cancel_garmin_prompt = None
+        self.garmin_dialog = None
+        self.garmin_cancelled = None
+        self.garmin_field = None
         page = tk.Frame(self.root, background=INK)
         pad = self.pixels(24)
         page.pack(fill="both", expand=True, padx=pad, pady=pad)
@@ -119,45 +122,57 @@ class DesktopWindow:
         labels = {"email": "请输入 Garmin Connect 邮箱。",
                   "password": "请输入 Garmin Connect 密码。",
                   "mfa": "请输入 Garmin Connect 发给你的验证码。"}
-        self.root.deiconify()
-        self.root.lift()
-        dialog = tk.Toplevel(self.root)
-        dialog.title("Garmin Connect 授权")
-        dialog.transient(self.root)
-        dialog.resizable(False, False)
-        page = ttk.Frame(dialog, padding=20)
-        page.pack(fill="both", expand=True)
-        ttk.Label(page, text=labels[field]).pack(anchor="w")
-        entry = ttk.Entry(page, width=36, show="*" if field != "email" else "")
-        entry.pack(fill="x", pady=(12, 12))
-        buttons = ttk.Frame(page)
-        buttons.pack(anchor="e")
+        if self.garmin_cancelled is not cancelled:
+            self.close_garmin_prompt()
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Garmin Connect 授权")
+            dialog.resizable(False, False)
+            page = ttk.Frame(dialog, padding=20)
+            page.pack(fill="both", expand=True)
+            self.garmin_label = ttk.Label(page)
+            self.garmin_label.pack(anchor="w")
+            self.garmin_entry = ttk.Entry(page, width=38)
+            self.garmin_entry.pack(fill="x", pady=(12, 12))
+            buttons = ttk.Frame(page)
+            buttons.pack(anchor="e")
+            self.garmin_dialog = dialog
+            self.garmin_cancelled = cancelled
+            self.cancel_garmin_prompt = self.close_garmin_prompt
+            dialog.protocol("WM_DELETE_WINDOW", self.close_garmin_prompt)
+            dialog.bind("<Escape>", lambda _event: self.close_garmin_prompt())
+            dialog.bind("<Return>", lambda _event: self.submit_garmin_field())
+            ttk.Button(buttons, text="取消", command=self.close_garmin_prompt).pack(side="left", padx=(0, 6))
+            self.garmin_continue = ttk.Button(buttons, text="继续", command=self.submit_garmin_field)
+            self.garmin_continue.pack(side="left")
+            dialog.lift()
+        self.garmin_field = response
+        self.garmin_label.configure(text=labels[field])
+        self.garmin_entry.configure(state="normal", show="*" if field != "email" else "")
+        self.garmin_continue.state(["!disabled"])
+        self.garmin_entry.focus_set()
 
-        def finish(submit=False):
-            if self.cancel_garmin_prompt is None:
-                return
-            self.cancel_garmin_prompt = None
-            response.put(entry.get() if submit else None)
-            entry.delete(0, "end")
-            dialog.destroy()
-            if self.mode == "running" and not self.stopping.is_set():
-                self.minimize()
+    def submit_garmin_field(self):
+        if self.garmin_field is None or not self.garmin_entry.get():
+            return
+        response = self.garmin_field
+        self.garmin_field = None
+        response.put_nowait(self.garmin_entry.get())
+        self.garmin_entry.delete(0, "end")
+        self.garmin_entry.configure(state="disabled")
+        self.garmin_continue.state(["disabled"])
+        self.garmin_label.configure(text="正在等待 Garmin 响应…")
 
-        def check_cancelled():
-            if cancelled.is_set() or self.stopping.is_set():
-                finish()
-            else:
-                dialog.after(100, check_cancelled)
-
-        self.cancel_garmin_prompt = finish
-        dialog.protocol("WM_DELETE_WINDOW", finish)
-        dialog.bind("<Escape>", lambda _event: finish())
-        dialog.bind("<Return>", lambda _event: finish(True))
-        ttk.Button(buttons, text="取消", command=finish).pack(side="left", padx=(0, 6))
-        ttk.Button(buttons, text="继续", command=lambda: finish(True)).pack(side="left")
-        dialog.grab_set()
-        entry.focus_set()
-        dialog.after(100, check_cancelled)
+    def close_garmin_prompt(self):
+        if self.garmin_dialog is None:
+            return
+        self.garmin_cancelled.set()
+        if self.garmin_field is not None:
+            self.garmin_field.put_nowait(None)
+            self.garmin_field = None
+        self.garmin_dialog.destroy()
+        self.garmin_dialog = None
+        self.garmin_cancelled = None
+        self.cancel_garmin_prompt = None
 
     def tick(self):
         while True:
@@ -193,14 +208,6 @@ class DesktopWindow:
                     response.put(None)
                     continue
                 self.show_garmin_prompt(field, response, cancelled)
-            elif kind == "garmin_result" and not self.stopping.is_set():
-                success, hint = message
-                if self.cancel_garmin_prompt:
-                    self.cancel_garmin_prompt()
-                self.root.deiconify()
-                alert = messagebox.showinfo if success else messagebox.showerror
-                alert(BRAND_NAME, "Garmin 授权已完成。可以在数据源页面启动 Garmin 服务。"
-                      if success else f"{hint} 请查看日志。\n{self.log_path}", parent=self.root)
-                if self.mode == "running":
-                    self.minimize()
+            elif kind == "garmin_closed" and self.garmin_cancelled is message:
+                self.close_garmin_prompt()
         self.root.after(50, self.tick)

@@ -8,6 +8,7 @@ import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/PageHeader';
 import Skeleton from '../components/Skeleton';
 import StatusBadge, { type BadgeVariant } from '../components/StatusBadge';
+import { syncProblem } from './SourcesPage';
 import TimeZoneBadge from '../components/TimeZoneBadge';
 import { ApiError } from '../api/client';
 import { EMPTY_VALUE, formatDateTimeInTimeZone } from '../lib/format';
@@ -84,8 +85,6 @@ export default function SyncJobsPage() {
     <div>
       <PageHeader
         title={t('dataLayout.tabSyncJobs')}
-        description={t('syncJobsPage.readOnlyJobList')}
-        badge={<StatusBadge variant="info">{t('syncJobsPage.readOnlyT1')}</StatusBadge>}
         actions={
           <TimeZoneBadge
             timeZone={timeZoneState.timeZone}
@@ -208,6 +207,12 @@ function LogsRowGroup({
 }: LogsRowGroupProps) {
   const { t } = useI18n();
   const health = job.health;
+  const statusKeys: Record<string, 'succeeded' | 'partial' | 'failed' | 'running' | 'pending'> = {
+    succeeded: 'succeeded', partial: 'partial', failed: 'failed', running: 'running', pending: 'pending',
+  };
+  const statusText = job.approval_required ? t('syncApproval.states.APPROVAL_REQUIRED')
+    : job.status === 'cancelled' ? t('syncApproval.states.CANCELLED')
+    : statusKeys[job.status] ? t(`syncSummary.jobStatus.${statusKeys[job.status]}`) : job.status;
   return (
     <>
       <tr className="border-b border-line/70 last:border-b-0">
@@ -223,7 +228,7 @@ function LogsRowGroup({
           {job.scope === 'health' ? <span className="ml-2 text-caption text-ink-muted">{t('sourceStatus.syncHealth')}</span> : null}
         </td>
         <td className="px-4 py-3 text-caption text-ink-secondary">{sourceName}</td>
-        <td className="px-4 py-3 text-caption text-ink-secondary">{job.status}</td>
+        <td className="px-4 py-3 text-caption text-ink-secondary">{statusText}</td>
         <td className="px-4 py-3 text-right tabular text-ink">{health ? health.created + health.updated + health.duplicate + health.rejected : job.fetched}</td>
         <td className="px-4 py-3 text-right tabular text-ink">{health?.created ?? job.created}</td>
         <td className="px-4 py-3 text-right tabular text-ink">{health?.duplicate ?? job.skipped_duplicate + job.skipped_invalid}</td>
@@ -232,9 +237,9 @@ function LogsRowGroup({
           className={`max-w-[220px] truncate px-4 py-3 text-caption ${
             job.error_message ?? job.error_code ? 'text-danger' : 'text-ink-secondary'
           }`}
-          title={job.error_message ?? job.error_code ?? undefined}
         >
-          {job.error_message ?? job.error_code ?? '—'}
+          {job.error_code || job.error_message ? (job.status === 'partial'
+            ? t('sourcesPage.partial') : syncProblem(job.error_code)) : '—'}
         </td>
         <td className="px-4 py-3 text-caption text-ink-secondary">
           {timeZoneReady ? formatDateTimeInTimeZone(job.started_at, timeZone) : EMPTY_VALUE}
@@ -243,6 +248,9 @@ function LogsRowGroup({
       {expanded ? (
         <tr className="border-b border-line/70 last:border-b-0">
           <td colSpan={9} className="bg-surface-sunken px-4 py-3">
+            {(job.error_message || job.error_code) && (
+              <p className="mb-3 break-words text-caption">{[job.error_code, job.error_message].filter(Boolean).join(' · ')}</p>
+            )}
             {loading ? (
               <Skeleton lines={2} />
             ) : error ? (
@@ -273,6 +281,11 @@ function LogsRowGroup({
                     <span className="text-[11px] text-ink-muted">
                       {timeZoneReady ? formatDateTimeInTimeZone(event.created_at, timeZone) : EMPTY_VALUE}
                     </span>
+                    {event.approval && (
+                      <pre className="basis-full whitespace-pre-wrap break-all text-caption text-ink-secondary">
+                        {JSON.stringify(event.approval, null, 2)}
+                      </pre>
+                    )}
                   </li>
                 ))}
               </ul>

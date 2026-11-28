@@ -26,7 +26,7 @@ def _sync_options(user_id, db):
     for source in sources[:8]:
         job = db.execute(select(SyncJob.id, SyncJob.status, SyncJob.finished_at, SyncJob.requested_since,
                                 SyncJob.requested_until, SyncJob.checkpoint["health"]["issues"].label("health_issues"),
-                                SyncJob.error_code)
+                                SyncJob.error_code, SyncJob.checkpoint["phase"].as_string().label("phase"))
                          .where(SyncJob.user_id == user_id, SyncJob.data_source_id == source.id,
                                 SyncJob.checkpoint["scope"].as_string() == "health")
                          .order_by(SyncJob.created_at.desc(), SyncJob.id.desc()).limit(1)).first()
@@ -37,6 +37,8 @@ def _sync_options(user_id, db):
             reasons.add(job.error_code)
         if source.status == "reauthorization_required":
             action = "reauthorize"
+        elif job and job.status == "running" and job.phase == "approval_required":
+            action = "confirm_vendor_access"
         elif source.status in {"connecting", "syncing"} or (job and job.status in {"pending", "running"}):
             action = "wait_for_source"
         elif "OWNER_APPROVAL_REQUIRED" in reasons:
@@ -53,7 +55,8 @@ def _sync_options(user_id, db):
                 "job_id": job.id, "status": job.status, "finished_at": metric_time(job.finished_at),
                 "requested_since": metric_time(job.requested_since),
                 "requested_until": metric_time(job.requested_until),
-                "owner_approval_required": "OWNER_APPROVAL_REQUIRED" in reasons,
+                "owner_approval_required": ("OWNER_APPROVAL_REQUIRED" in reasons or
+                                            (job.status == "running" and job.phase == "approval_required")),
                 "tool_unavailable_reported": bool(reasons & {"HEALTH_TOOL_UNAVAILABLE", "HEALTH_NOT_SUPPORTED"}),
             } if job else None,
         })
@@ -74,6 +77,25 @@ def _battery(user_id, db, start, end):
                                       "data_source_id": row.data_source_id})
         item[row.metric_code.rsplit(".", 1)[1]] = float(row.value_num)
     return list(groups.values())
+
+
+def _fitness_snapshots(user_id, db):
+    snapshot = SyncJob.checkpoint["coros_fitness_snapshot"]
+    rows = db.execute(
+        select(SyncJob.data_source_id, SyncJob.finished_at, snapshot.label("assessment"))
+        .join(DataSource, DataSource.id == SyncJob.data_source_id)
+        .where(SyncJob.user_id == user_id, DataSource.user_id == user_id,
+               DataSource.source_type == "coros_mcp", SyncJob.status.in_(("partial", "succeeded")),
+               snapshot["date_verified"].as_boolean().is_(False))
+        .order_by(SyncJob.finished_at.desc(), SyncJob.id.desc()).limit(8)
+    )
+    latest = {}
+    for row in rows:
+        latest.setdefault(row.data_source_id, {
+            "source_type": "coros_mcp", "data_source_id": row.data_source_id,
+            "synced_at": metric_time(row.finished_at), **row.assessment,
+        })
+    return list(latest.values())
 
 
 def read_health_context(user_id, db, *, max_items, observation_offset=0, **query):
@@ -106,10 +128,11 @@ def read_health_context(user_id, db, *, max_items, observation_offset=0, **query
         if len(values) > 1:
             different_values.append(field)
     battery = _battery(user_id, db, start, end)
+    fitness = _fitness_snapshots(user_id, db)
     return {
         "data_source": "database", "timezone": recovery["timezone"], "focus_date": focus,
         "range_start_local": recovery["range_start_local"], "range_end_local": recovery["range_end_local"],
-        "status": "ok" if observations or estimates or battery else "no_data",
+        "status": "ok" if observations or estimates or battery or fitness else "no_data",
         "sources": sorted(groups), "coverage_by_source": comparisons,
         "range_missing_fields": [
             key for key in OBSERVED_FIELDS if not any(row[key] is not None for row in observations)
@@ -124,6 +147,7 @@ def read_health_context(user_id, db, *, max_items, observation_offset=0, **query
         "threshold_hr": [{**row, "bpm": row["value"]} for row in estimates if row["metric_code"] == LTHR],
         "threshold_pace": [{**row, "s_per_km": row["value"]} for row in estimates if row["metric_code"] != LTHR],
         "body_battery": battery[-7:], "body_battery_truncated": len(battery) > 7,
+        "undated_fitness_snapshots": fitness,
         "unsupported_or_unverified": ["sleep_period_stress", "dated_vo2max", "recovery_score"],
         "sync_options": _sync_options(user_id, db),
     }

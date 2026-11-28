@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 from app.adapters.base import AdapterError
 from app.core import network
 from app.core.coros_region import CorosRegion, DEFAULT_COROS_REGION
+from app.services.mcp_owner_approval import ProposedRead, active_flow
 
 #: COROS CN MCP 端点（与 Spike 实测目标一致；US/Global 未接入）。
 DEFAULT_MCP_URL = DEFAULT_COROS_REGION.resource
@@ -42,6 +43,22 @@ PROTOCOL_VERSION = "2025-06-18"
 
 _DEFAULT_TIMEOUT_S = 60
 _RUNNERDATA_META_PREFIX = "_runnerdata_"
+
+# Full and normalized pins from the verified COROS CN health inventory.
+_HEALTH_PINS = {
+    "querySleepOverview": (
+        "097c732e8339316245eb479e9330f5de4d9f12ae2f62520ca9fe0686e5f4321a",
+        "649e39ca9c4ee5b6140f0e7d02d458d92545263d0ff0bf6981d9170822bb3695",
+    ),
+    "querySleepHrv": (
+        "149605fb0c4865592b280f18544ebdaf95f37f300d7ac5ee0be7406a6bb553b0",
+        "fd4fe45726cb8905db4566eac310adf88260a43c6cccfb38a607c7228ae4b620",
+    ),
+    "queryFitnessAssessmentOverview": (
+        "217a8934526dcd2265decbb4ebf7c23b4692a3c09310dbdfb9f67136c2485131",
+        "c5f1ea5574c078dc616225ef7cf277c7f2c16524feb8081fb41a5ba551732154",
+    ),
+}
 
 #: 传输层注入点：返回 (HTTP 状态, 原始响应字节, 响应头)。测试用 fake 实现。
 RawTransport = Callable[[dict, str | None, str | None], tuple[int, bytes, Mapping[str, str]]]
@@ -149,8 +166,8 @@ def _direct_open(request, *, timeout):
     return opener.open(request, timeout=timeout)
 
 
-# The interactive audit is the only product caller allowed to open this
-# one-shot scope. HTTP handlers and model tools never receive an approval object.
+# Consumed at the wire. The audit launcher and the checked product dispatcher
+# open separate, one-shot scopes.
 _owner_request: ContextVar[tuple[str, str] | None] = ContextVar("mcp_owner_request", default=None)
 
 
@@ -176,6 +193,32 @@ def _require_owner_approval(payload: dict, endpoint: str) -> None:
         raise AdapterError("此 MCP 业务请求需要负责人对当前工具和参数逐次批准",
                            code="OWNER_APPROVAL_REQUIRED", retryable=False)
     _owner_request.set(None)
+
+
+def _dispatch_owner_read(provider, endpoint, name, arguments, discover, invoke):
+    flow = active_flow.get()
+    if flow is None:
+        return invoke()
+    descriptor = discover()
+    proposed = ProposedRead.from_tool(provider, endpoint, descriptor, arguments)
+    if proposed.tool != name:
+        raise AdapterError("MCP 工具名称已变更", code="MCP_APPROVAL_MISMATCH")
+    approved = flow.request(proposed)
+    try:
+        # Discover again on the actual calling session after the owner's wait.
+        if ProposedRead.from_tool(provider, endpoint, discover(), arguments) != proposed:
+            raise AdapterError("MCP 工具或参数已变更，请重新确认", code="MCP_APPROVAL_MISMATCH")
+        flow.consume(approved)
+        params = {"name": name, "arguments": json.loads(proposed.arguments)}
+        with _owner_approved_call(endpoint, params):
+            result = invoke()
+    except Exception as exc:
+        flow.audit("MCP_APPROVAL_CALL_FAILED", {**approved, "reason": getattr(exc, "code", "INTERNAL_ERROR")})
+        raise
+    meta = result[1]
+    flow.audit("MCP_APPROVAL_CALL_FINISHED", {**approved, "http_status": meta.status,
+                                             "response_sha256": meta.raw_sha256})
+    return result
 
 
 def _wire_post(
@@ -476,18 +519,8 @@ def _open_readonly_tool(token: str, tool: str, *, production: bool) -> Callable[
         full_pin = (contract.PRODUCTION_RECORDS_FULL_SHA256 if production
                     else contract.SPORT_RECORDS_FULL_TOOL_SHA256)
         normalized_pin = contract.PINNED_SCHEMA_HASHES.get(tool)
-    elif tool == "querySleepHrv" and production:
-        # 34-tool CN inventory verified 2026-11-26 (Stage A C2 approval).
-        full_pin = "149605fb0c4865592b280f18544ebdaf95f37f300d7ac5ee0be7406a6bb553b0"
-        normalized_pin = "fd4fe45726cb8905db4566eac310adf88260a43c6cccfb38a607c7228ae4b620"
-    elif tool == "queryFitnessAssessmentOverview" and production:
-        # 34-tool CN inventory verified 2026-11-26 (Stage A C3 approval).
-        full_pin = "217a8934526dcd2265decbb4ebf7c23b4692a3c09310dbdfb9f67136c2485131"
-        normalized_pin = "c5f1ea5574c078dc616225ef7cf277c7f2c16524feb8081fb41a5ba551732154"
-    elif tool == "querySleepOverview" and production:
-        # Same pins in all three retained COROS CN inventories from 2026-11-26.
-        full_pin = "097c732e8339316245eb479e9330f5de4d9f12ae2f62520ca9fe0686e5f4321a"
-        normalized_pin = "649e39ca9c4ee5b6140f0e7d02d458d92545263d0ff0bf6981d9170822bb3695"
+    elif production and tool in _HEALTH_PINS:
+        full_pin, normalized_pin = _HEALTH_PINS[tool]
     else:
         spec = contract.verified_activity_tool(tool, production=production)
         if spec is None:
@@ -512,6 +545,26 @@ def _open_readonly_tool(token: str, tool: str, *, production: bool) -> Callable[
         return status, body, meta
 
     session_id, _ = start_session(token, http=http)
+
+    def discover():
+        return _verified_read_descriptor(token, session_id, http, tool, full_pin, normalized_pin)
+
+    # Legacy and audited callers retain their existing discovery and wire gate.
+    if active_flow.get() is None:
+        discover()
+
+    def invoke(arguments: dict) -> tuple[dict, HttpMeta]:
+        return _dispatch_owner_read(
+            "coros", DEFAULT_MCP_URL, tool, arguments, discover,
+            lambda: _invoke_checked_tool(token, tool, arguments, session_id, http=http),
+        )
+
+    return invoke
+
+
+def _verified_read_descriptor(token, session_id, http, tool, full_pin, normalized_pin) -> dict:
+    from app.adapters import coros_gate as gate
+
     matches = []
     cursor = None
     seen = set()
@@ -540,10 +593,7 @@ def _open_readonly_tool(token: str, tool: str, *, production: bool) -> Callable[
             raise AdapterError("COROS inventory gate rejected the tool", code="COROS_TOOL_GATE_REJECTED")
     except (TypeError, ValueError, AttributeError, UnicodeError, RecursionError):
         raise AdapterError("Invalid COROS tool definition", code="COROS_TOOL_GATE_REJECTED") from None
-    def invoke(arguments: dict) -> tuple[dict, HttpMeta]:
-        return _invoke_checked_tool(token, tool, arguments, session_id, http=http)
-
-    return invoke
+    return matches[0]
 
 
 __all__ = [

@@ -117,7 +117,6 @@ export default function TrainingMetricsPanel({ timeZone, timeZoneReady, endDate 
       eyebrow={t('dashboard.sectionLoad')}
       title={t('trainingMetrics.title')}
       description={t('trainingMetrics.description')}
-      actions={<StatusBadge variant="neutral">{t('trainingMetrics.badge')}</StatusBadge>}
       padding="md"
     >
       {loadState.loading ? (
@@ -179,9 +178,10 @@ export default function TrainingMetricsPanel({ timeZone, timeZoneReady, endDate 
           </div>
 
           {latest?.missing_fields.length ? (
-            <p className="text-[11px] text-ink-muted">
-              {t('trainingMetrics.missingFields', { fields: latest.missing_fields.join(', ') })}
-            </p>
+            <details className="text-caption text-ink-secondary">
+              <summary className="cursor-pointer">{t('sourcesPage.diagnostics')}</summary>
+              <p className="mt-2">{t('trainingMetrics.missingFields', { fields: latest.missing_fields.join(', ') })}</p>
+            </details>
           ) : null}
 
           <EChart

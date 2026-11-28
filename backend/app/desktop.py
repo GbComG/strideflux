@@ -26,8 +26,10 @@ def local_application(frontend: Path, port: int, token: str, report=None, garmin
     from fastapi.staticfiles import StaticFiles
     from app.main import create_app
     from app.services.coros_oauth import CALLBACK_PATH
+    from app.services.mcp_owner_approval import OwnerFlows
 
     app = create_app(expose_api_root=False)
+    app.state.mcp_owner_flows = OwnerFlows()
     app.state.desktop_startup = report
     if report:
         report("desktop_import_finished")
@@ -247,6 +249,7 @@ def _serve(args, data_root, bundle, notify, stopping, entry_started):
 
                     async def on_tick(self, counter):
                         if stopping.is_set():
+                            app.state.mcp_owner_flows.cancel_all()
                             self.should_exit = True
                         return await super().on_tick(counter)
 

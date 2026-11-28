@@ -67,18 +67,19 @@ export default function HrCoverageCard({ summary, loading, error, onRetry }: HrC
           />
         </div>
       ) : null}
-      <div className="mt-5 border-t border-line pt-3">
-        <p className="text-[12px] text-ink-muted">
+      <details className="mt-4 border-t border-line pt-3 text-caption text-ink-secondary">
+        <summary className="cursor-pointer">{t('sourcesPage.diagnostics')}</summary>
+        <p className="mt-2">
           {t('hrCoverage.note')}
           <span className="text-ink-secondary">{t('hrCoverage.noteEmphasis')}</span>
           {t('hrCoverage.noteEnd')}
         </p>
         {summary.hr_valid_count > 0 ? (
-          <p className="mt-1 text-[11px] text-ink-muted">
+          <p className="mt-1">
             {t('hrCoverage.validLine', { count: summary.hr_valid_count, seconds: summary.hr_valid_duration_s })}
           </p>
         ) : null}
-      </div>
+      </details>
     </>,
   );
 }

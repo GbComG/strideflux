@@ -261,11 +261,21 @@ class GarminSession:
         # 不发送任何 tools/call。
         guard()
         session_id = self.ensure()
+        args = arguments or {}
+
+        def invoke():
+            guard()
+            return transport._rpc(self.token, "tools/call", {"name": name, "arguments": args},
+                                  session_id, http=self.http)
+
+        def dispatch():
+            return transport._dispatch_owner_read(
+                "garmin", self.endpoint, name, args, lambda: self._approval_descriptor(name), invoke,
+            )
+
         # initialize 与 initialized 通知均已完成；再次检查安全状态，
         # 且该 guard 必须紧邻首次 tools/call，中间不得有其他操作。
-        guard()
-        body, meta = transport._rpc(self.token, "tools/call", {"name": name, "arguments": arguments or {}},
-                                    session_id, http=self.http)
+        body, meta = dispatch()
         if meta.status in (400, 404):
             # 恢复前门禁：确认当前安全验证状态仍然有效。
             guard()
@@ -273,10 +283,22 @@ class GarminSession:
             session_id = self.ensure()
             # initialize 与 initialized 通知均已完成；紧接着再次门禁。
             # 这里到第二次 tools/call 之间不得插入其他操作。
-            guard()
-            body, meta = transport._rpc(self.token, "tools/call", {"name": name, "arguments": arguments or {}},
-                                    session_id, http=self.http)
+            body, meta = dispatch()
         return body, meta
+
+    def _approval_descriptor(self, name: str) -> dict:
+        from app.adapters import coros_gate, garmin_health
+        from app.adapters.garmin_contract import FIT_TOOL, FIT_TOOL_FINGERPRINT, PINNED_FINGERPRINTS, fingerprint_tool
+
+        tools, warnings = self.tools_list()
+        matches = [tool for tool in tools if isinstance(tool, dict) and tool.get("name") == name]
+        pin = (PINNED_FINGERPRINTS.get(name) or garmin_health.TOOL_PINS.get(name)
+               or (FIT_TOOL_FINGERPRINT if name == FIT_TOOL else None))
+        if (warnings or len(matches) != 1 or not pin
+                or not coros_gate.verify_tools(matches, required=(name,)).ok
+                or fingerprint_tool(matches[0]) != pin):
+            raise AdapterError("Garmin 工具契约未通过校验", code="TOOL_NOT_VERIFIED")
+        return matches[0]
 
 
 __all__ = [

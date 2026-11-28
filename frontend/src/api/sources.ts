@@ -34,6 +34,7 @@ export interface SyncJob {
   data_source_id: number;
   trigger_type: string;
   status: string;
+  approval_required?: boolean;
   fetched: number;
   created: number;
   updated: number;
@@ -69,6 +70,7 @@ export interface SyncLogEvent {
   event_type: string;
   code: string | null;
   message: string | null;
+  approval?: Record<string, string | number | null> | null;
   created_at: string | null;
 }
 
@@ -164,19 +166,55 @@ export function listSyncLogs(
 /** 手动同步是同步执行的长请求：后端完成后才返回最终 job，不能用 10s 默认超时。 */
 export const SYNC_REQUEST_TIMEOUT_MS = 120_000;
 
+export interface SyncApproval {
+  id: string;
+  provider: 'garmin' | 'coros';
+  tool: string;
+  category: string;
+  schema_hash: string;
+  arguments_hash: string;
+  arguments: Record<string, unknown>;
+  schema: Record<string, unknown>;
+  purpose: 'activities' | 'health';
+}
+
+export interface SyncApprovalState {
+  state: 'CONNECTED' | 'APPROVAL_REQUIRED' | 'APPROVED' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'CANCELLED';
+  challenge: SyncApproval | null;
+}
+
+function approvalPath(sourceId: number, flowId: string) {
+  return '/sources/' + sourceId + '/sync-approvals/' + encodeURIComponent(flowId);
+}
+
+export function getSyncApproval(sourceId: number, flowId: string, signal: AbortSignal) {
+  return request<SyncApprovalState>(approvalPath(sourceId, flowId), { signal });
+}
+
+export function decideSyncApproval(sourceId: number, flowId: string, approval: SyncApproval, decision: 'approve' | 'reject') {
+  const { id, provider, tool, schema_hash, arguments_hash } = approval;
+  return request<SyncApprovalState>(approvalPath(sourceId, flowId), {
+    method: 'POST', body: { challenge_id: id, decision, provider, tool, schema_hash, arguments_hash },
+  });
+}
+
+export function cancelSyncApproval(sourceId: number, flowId: string) {
+  return request<void>(approvalPath(sourceId, flowId), { method: 'DELETE' });
+}
+
 /**
  * POST /sources/{id}/sync —— 用户主动点击后才调用。
  * HTTP 202 只说明请求被接受；必须读取返回 job 的最终 status，不能默认成功。
  */
 export function triggerSync(
   sourceId: number | string,
-  options: { signal?: AbortSignal; timeoutMs?: number; scope?: 'health' } = {},
+  options: { signal?: AbortSignal; timeoutMs?: number; scope?: 'health'; approvalFlowId?: string } = {},
 ): Promise<SyncJob> {
   return request<SyncJob>(
     `/sources/${encodeURIComponent(String(sourceId))}/sync`,
     {
       method: 'POST',
-      body: options.scope ? { scope: options.scope } : {},
+      body: { scope: options.scope, approval_flow_id: options.approvalFlowId },
       signal: options.signal,
       timeoutMs: options.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
     },

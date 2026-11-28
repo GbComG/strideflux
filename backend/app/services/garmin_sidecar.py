@@ -324,8 +324,9 @@ class GarminSidecar:
                     logger.warning("garmin_child_exit_code", extra={"status": self._server.returncode})
             else:
                 state = "stopped"
+            event = getattr(self._auth, "result", None) if self._last_event == "authorization_window_opened" else None
             return {"state": state, "bundled": self._available,
-                    "upstream_commit": UPSTREAM if self._available else None, "last_event": self._last_event}
+                    "upstream_commit": UPSTREAM if self._available else None, "last_event": event or self._last_event}
 
     def stop(self) -> None:
         with self._lock:
