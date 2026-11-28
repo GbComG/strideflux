@@ -1,0 +1,76 @@
+name: Public checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.6'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Public tests and SQLite migration tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP ('runnerdata-public-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $env:APP_ENV = 'test'
+          $env:PYTHONUTF8 = '1'
+          $env:RUNNERDATA_HOME = Join-Path $root 'home'
+          $env:RUNNERDATA_TEST_TMP = Join-Path $root 'phase1'
+          $env:RUNNERDATA_SQLITE_TEST_ISOLATED = '1'
+          $env:RUNNERDATA_COROS_PROXY = ''
+          $env:DATABASE_URL = 'sqlite:///' + (Join-Path $root 'phase1.sqlite').Replace('\', '/')
+          $env:APP_ENCRYPTION_KEY = python -c "from base64 import urlsafe_b64encode; from secrets import token_bytes; print(urlsafe_b64encode(token_bytes(32)).decode())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest tests --basetemp (Join-Path $root 'pytest-main')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest tests_phase1 --basetemp (Join-Path $root 'pytest-phase1')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check_contracts.py --no-db
+          exit $LASTEXITCODE
+      - name: Start backend and check a fresh SQLite database
+        run: python scripts/check_public_startup.py
+
+  frontend:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.22.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Frontend tests
+        run: npm test
+      - name: TypeScript type check
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build

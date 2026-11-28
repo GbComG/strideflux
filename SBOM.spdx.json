@@ -1,0 +1,1703 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "StrideFlux-Windows-r5",
+  "documentNamespace": "https://spdx.org/spdxdocs/strideflux-windows-r5-3da707d47d7794a3c16d0dd3c4b924245fcf135cf430adbcb19463d5837ca538",
+  "creationInfo": {
+    "creators": [
+      "Tool: StrideFlux release inventory"
+    ],
+    "created": "2026-11-28T10:47:11Z"
+  },
+  "documentDescribes": [
+    "SPDXRef-StrideFluxInstaller"
+  ],
+  "packages": [
+    {
+      "name": "StrideFlux Windows installer",
+      "SPDXID": "SPDXRef-StrideFluxInstaller",
+      "versionInfo": "1.5.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "root. Metadata license: MIT.",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3da707d47d7794a3c16d0dd3c4b924245fcf135cf430adbcb19463d5837ca538"
+        }
+      ]
+    },
+    {
+      "name": "Taxuspt/garmin_mcp",
+      "SPDXID": "SPDXRef-Package-1",
+      "versionInfo": "0.1.0+a2ca5fc",
+      "downloadLocation": "https://github.com/Taxuspt/garmin_mcp/tree/a2ca5fcac34524b83814fe2fcf3d479f8a75983f",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: MIT. Separate service and auth PE binaries. 23 and 24 pin-equivalent Python modules."
+    },
+    {
+      "name": "attrs",
+      "SPDXID": "SPDXRef-Package-2",
+      "versionInfo": "26.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-server. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/attrs@26.1.0"
+        }
+      ]
+    },
+    {
+      "name": "click",
+      "SPDXID": "SPDXRef-Package-3",
+      "versionInfo": "8.5.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-server. Metadata license: BSD-3-Clause. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/click@8.5.1"
+        }
+      ]
+    },
+    {
+      "name": "cryptography",
+      "SPDXID": "SPDXRef-Package-4",
+      "versionInfo": "50.0.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0 OR BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-server. Metadata license: Apache-2.0 OR BSD-3-Clause. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/cryptography@50.0.2"
+        }
+      ]
+    },
+    {
+      "name": "curl_cffi",
+      "SPDXID": "SPDXRef-Package-5",
+      "versionInfo": "0.17.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-server. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/curl_cffi@0.17.0"
+        }
+      ]
+    },
+    {
+      "name": "jsonschema",
+      "SPDXID": "SPDXRef-Package-6",
+      "versionInfo": "4.26.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-server. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/jsonschema@4.26.0"
+        }
+      ]
+    },
+    {
+      "name": "mcp",
+      "SPDXID": "SPDXRef-Package-7",
+      "versionInfo": "1.30.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-server. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/mcp@1.30.0"
+        }
+      ]
+    },
+    {
+      "name": "pydantic",
+      "SPDXID": "SPDXRef-Package-8",
+      "versionInfo": "2.14.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-server. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pydantic@2.14.4"
+        }
+      ]
+    },
+    {
+      "name": "attrs",
+      "SPDXID": "SPDXRef-Package-9",
+      "versionInfo": "26.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-auth. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/attrs@26.1.0"
+        }
+      ]
+    },
+    {
+      "name": "click",
+      "SPDXID": "SPDXRef-Package-10",
+      "versionInfo": "8.5.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-auth. Metadata license: BSD-3-Clause. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/click@8.5.1"
+        }
+      ]
+    },
+    {
+      "name": "cryptography",
+      "SPDXID": "SPDXRef-Package-11",
+      "versionInfo": "50.0.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0 OR BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-auth. Metadata license: Apache-2.0 OR BSD-3-Clause. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/cryptography@50.0.2"
+        }
+      ]
+    },
+    {
+      "name": "curl_cffi",
+      "SPDXID": "SPDXRef-Package-12",
+      "versionInfo": "0.17.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-auth. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/curl_cffi@0.17.0"
+        }
+      ]
+    },
+    {
+      "name": "jsonschema",
+      "SPDXID": "SPDXRef-Package-13",
+      "versionInfo": "4.26.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-auth. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/jsonschema@4.26.0"
+        }
+      ]
+    },
+    {
+      "name": "mcp",
+      "SPDXID": "SPDXRef-Package-14",
+      "versionInfo": "1.30.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-auth. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/mcp@1.30.0"
+        }
+      ]
+    },
+    {
+      "name": "pydantic",
+      "SPDXID": "SPDXRef-Package-15",
+      "versionInfo": "2.14.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "garmin-auth. Metadata license: MIT. bundled .dist-info",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pydantic@2.14.4"
+        }
+      ]
+    },
+    {
+      "name": "Mako",
+      "SPDXID": "SPDXRef-Package-16",
+      "versionInfo": "1.4.3",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/mako@1.4.3"
+        }
+      ]
+    },
+    {
+      "name": "MarkupSafe",
+      "SPDXID": "SPDXRef-Package-17",
+      "versionInfo": "3.0.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/markupsafe@3.0.4"
+        }
+      ]
+    },
+    {
+      "name": "PyMySQL",
+      "SPDXID": "SPDXRef-Package-18",
+      "versionInfo": "1.2.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pymysql@1.2.4"
+        }
+      ]
+    },
+    {
+      "name": "PyYAML",
+      "SPDXID": "SPDXRef-Package-19",
+      "versionInfo": "6.0.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pyyaml@6.0.4"
+        }
+      ]
+    },
+    {
+      "name": "Pygments",
+      "SPDXID": "SPDXRef-Package-20",
+      "versionInfo": "2.21.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-2-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-2-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pygments@2.21.0"
+        }
+      ]
+    },
+    {
+      "name": "SQLAlchemy",
+      "SPDXID": "SPDXRef-Package-21",
+      "versionInfo": "2.1.9",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/sqlalchemy@2.1.9"
+        }
+      ]
+    },
+    {
+      "name": "alembic",
+      "SPDXID": "SPDXRef-Package-22",
+      "versionInfo": "1.20.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/alembic@1.20.1"
+        }
+      ]
+    },
+    {
+      "name": "annotated-doc",
+      "SPDXID": "SPDXRef-Package-23",
+      "versionInfo": "0.0.7",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/annotated-doc@0.0.7"
+        }
+      ]
+    },
+    {
+      "name": "annotated-types",
+      "SPDXID": "SPDXRef-Package-24",
+      "versionInfo": "0.8.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/annotated-types@0.8.0"
+        }
+      ]
+    },
+    {
+      "name": "anyio",
+      "SPDXID": "SPDXRef-Package-25",
+      "versionInfo": "4.16.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/anyio@4.16.0"
+        }
+      ]
+    },
+    {
+      "name": "attrs",
+      "SPDXID": "SPDXRef-Package-26",
+      "versionInfo": "26.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/attrs@26.1.0"
+        }
+      ]
+    },
+    {
+      "name": "certifi",
+      "SPDXID": "SPDXRef-Package-27",
+      "versionInfo": "2026.11.20",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MPL-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MPL-2.0. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/certifi@2026.11.20"
+        }
+      ]
+    },
+    {
+      "name": "cffi",
+      "SPDXID": "SPDXRef-Package-28",
+      "versionInfo": "2.1.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT-0",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT-0. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/cffi@2.1.1"
+        }
+      ]
+    },
+    {
+      "name": "click",
+      "SPDXID": "SPDXRef-Package-29",
+      "versionInfo": "8.5.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/click@8.5.1"
+        }
+      ]
+    },
+    {
+      "name": "cryptography",
+      "SPDXID": "SPDXRef-Package-30",
+      "versionInfo": "50.0.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0 OR BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: Apache-2.0 OR BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/cryptography@50.0.2"
+        }
+      ]
+    },
+    {
+      "name": "fastapi",
+      "SPDXID": "SPDXRef-Package-31",
+      "versionInfo": "0.165.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/fastapi@0.165.0"
+        }
+      ]
+    },
+    {
+      "name": "h11",
+      "SPDXID": "SPDXRef-Package-32",
+      "versionInfo": "0.16.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/h11@0.16.0"
+        }
+      ]
+    },
+    {
+      "name": "httpcore",
+      "SPDXID": "SPDXRef-Package-33",
+      "versionInfo": "1.0.9",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/httpcore@1.0.9"
+        }
+      ]
+    },
+    {
+      "name": "httptools",
+      "SPDXID": "SPDXRef-Package-34",
+      "versionInfo": "0.9.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/httptools@0.9.0"
+        }
+      ]
+    },
+    {
+      "name": "httpx",
+      "SPDXID": "SPDXRef-Package-35",
+      "versionInfo": "0.29.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/httpx@0.29.0"
+        }
+      ]
+    },
+    {
+      "name": "idna",
+      "SPDXID": "SPDXRef-Package-36",
+      "versionInfo": "3.20",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/idna@3.20"
+        }
+      ]
+    },
+    {
+      "name": "jsonschema",
+      "SPDXID": "SPDXRef-Package-37",
+      "versionInfo": "4.26.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/jsonschema@4.26.0"
+        }
+      ]
+    },
+    {
+      "name": "jsonschema-specifications",
+      "SPDXID": "SPDXRef-Package-38",
+      "versionInfo": "2025.9.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/jsonschema-specifications@2025.9.1"
+        }
+      ]
+    },
+    {
+      "name": "opentelemetry-api",
+      "SPDXID": "SPDXRef-Package-39",
+      "versionInfo": "1.45.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: Apache-2.0. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/opentelemetry-api@1.45.2"
+        }
+      ]
+    },
+    {
+      "name": "packaging",
+      "SPDXID": "SPDXRef-Package-40",
+      "versionInfo": "26.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: Apache-2.0 OR BSD-2-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/packaging@26.4"
+        }
+      ]
+    },
+    {
+      "name": "pydantic",
+      "SPDXID": "SPDXRef-Package-41",
+      "versionInfo": "2.14.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pydantic@2.14.4"
+        }
+      ]
+    },
+    {
+      "name": "pydantic-settings",
+      "SPDXID": "SPDXRef-Package-42",
+      "versionInfo": "2.16.3",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pydantic-settings@2.16.3"
+        }
+      ]
+    },
+    {
+      "name": "pydantic_core",
+      "SPDXID": "SPDXRef-Package-43",
+      "versionInfo": "2.50.5",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pydantic_core@2.50.5"
+        }
+      ]
+    },
+    {
+      "name": "pytest",
+      "SPDXID": "SPDXRef-Package-44",
+      "versionInfo": "9.2.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pytest@9.2.0"
+        }
+      ]
+    },
+    {
+      "name": "python-dotenv",
+      "SPDXID": "SPDXRef-Package-45",
+      "versionInfo": "1.2.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/python-dotenv@1.2.4"
+        }
+      ]
+    },
+    {
+      "name": "python-multipart",
+      "SPDXID": "SPDXRef-Package-46",
+      "versionInfo": "0.0.34",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: Apache-2.0. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/python-multipart@0.0.34"
+        }
+      ]
+    },
+    {
+      "name": "referencing",
+      "SPDXID": "SPDXRef-Package-47",
+      "versionInfo": "0.37.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/referencing@0.37.0"
+        }
+      ]
+    },
+    {
+      "name": "rpds-py",
+      "SPDXID": "SPDXRef-Package-48",
+      "versionInfo": "2026.9.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/rpds-py@2026.9.1"
+        }
+      ]
+    },
+    {
+      "name": "starlette",
+      "SPDXID": "SPDXRef-Package-49",
+      "versionInfo": "1.10.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/starlette@1.10.0"
+        }
+      ]
+    },
+    {
+      "name": "typing-inspection",
+      "SPDXID": "SPDXRef-Package-50",
+      "versionInfo": "0.4.5",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/typing-inspection@0.4.5"
+        }
+      ]
+    },
+    {
+      "name": "typing_extensions",
+      "SPDXID": "SPDXRef-Package-51",
+      "versionInfo": "4.16.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "PSF-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: PSF-2.0. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/typing_extensions@4.16.0"
+        }
+      ]
+    },
+    {
+      "name": "tzdata",
+      "SPDXID": "SPDXRef-Package-52",
+      "versionInfo": "2026.6",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: Apache-2.0. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/tzdata@2026.6"
+        }
+      ]
+    },
+    {
+      "name": "uvicorn",
+      "SPDXID": "SPDXRef-Package-53",
+      "versionInfo": "0.54.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/uvicorn@0.54.0"
+        }
+      ]
+    },
+    {
+      "name": "watchfiles",
+      "SPDXID": "SPDXRef-Package-54",
+      "versionInfo": "1.3.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: MIT. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/watchfiles@1.3.0"
+        }
+      ]
+    },
+    {
+      "name": "websockets",
+      "SPDXID": "SPDXRef-Package-55",
+      "versionInfo": "17.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "main. Metadata license: BSD-3-Clause. frozen module mapped to build-wheel metadata",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/websockets@17.4"
+        }
+      ]
+    },
+    {
+      "name": "echarts",
+      "SPDXID": "SPDXRef-Package-56",
+      "versionInfo": "6.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "browser. Metadata license: Apache-2.0. Vite effective production output",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/echarts@6.1.0"
+        }
+      ]
+    },
+    {
+      "name": "leaflet",
+      "SPDXID": "SPDXRef-Package-57",
+      "versionInfo": "1.9.4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-2-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "browser. Metadata license: BSD-2-Clause. Vite effective production output",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/leaflet@1.9.4"
+        }
+      ]
+    },
+    {
+      "name": "react-dom",
+      "SPDXID": "SPDXRef-Package-58",
+      "versionInfo": "19.3.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "browser. Metadata license: MIT. Vite effective production output",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/react-dom@19.3.1"
+        }
+      ]
+    },
+    {
+      "name": "react-router",
+      "SPDXID": "SPDXRef-Package-59",
+      "versionInfo": "7.18.5",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "browser. Metadata license: MIT. Vite effective production output",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/react-router@7.18.5"
+        }
+      ]
+    },
+    {
+      "name": "react",
+      "SPDXID": "SPDXRef-Package-60",
+      "versionInfo": "19.3.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "browser. Metadata license: MIT. Vite effective production output",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/react@19.3.1"
+        }
+      ]
+    },
+    {
+      "name": "scheduler",
+      "SPDXID": "SPDXRef-Package-61",
+      "versionInfo": "0.28.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "comment": "browser. Metadata license: MIT. Vite effective production output",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/scheduler@0.28.0"
+        }
+      ]
+    },
+    {
+      "name": "tslib",
+      "SPDXID": "SPDXRef-Package-62",
+      "versionInfo": "2.3.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "0BSD",
+      "copyrightText": "NOASSERTION",
+      "comment": "browser. Metadata license: 0BSD. Vite effective production output",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/tslib@2.3.0"
+        }
+      ]
+    },
+    {
+      "name": "zrender",
+      "SPDXID": "SPDXRef-Package-63",
+      "versionInfo": "6.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "comment": "browser. Metadata license: BSD-3-Clause. Vite effective production output",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/zrender@6.1.0"
+        }
+      ]
+    },
+    {
+      "name": "CPython",
+      "SPDXID": "SPDXRef-Package-64",
+      "versionInfo": "3.14.6",
+      "downloadLocation": "https://www.python.org/downloads/release/python-3146/",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "PSF-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: PSF-2.0. PSF and incorporated license texts in legal"
+    },
+    {
+      "name": "Tcl",
+      "SPDXID": "SPDXRef-Package-65",
+      "versionInfo": "8.6.15",
+      "downloadLocation": "https://github.com/tcltk/tcl/tree/core-8-6-15",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: Tcl license."
+    },
+    {
+      "name": "Tk",
+      "SPDXID": "SPDXRef-Package-66",
+      "versionInfo": "8.6.15",
+      "downloadLocation": "https://github.com/tcltk/tk/tree/core-8-6-15",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: Tk license."
+    },
+    {
+      "name": "SQLite",
+      "SPDXID": "SPDXRef-Package-67",
+      "versionInfo": "3.50.4",
+      "downloadLocation": "https://www.sqlite.org/copyright.html",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: Public domain."
+    },
+    {
+      "name": "OpenSSL",
+      "SPDXID": "SPDXRef-Package-68",
+      "versionInfo": "3.5.7",
+      "downloadLocation": "https://openssl-library.org/",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: Apache-2.0. CPython Windows distribution native DLLs"
+    },
+    {
+      "name": "Microsoft Visual C++ Redistributable",
+      "SPDXID": "SPDXRef-Package-69",
+      "versionInfo": "14",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: Microsoft redistributable terms. Runtime DLLs and PSF Python Windows redistributed terms. Exact file versions in artifact metadata."
+    },
+    {
+      "name": "PyInstaller bootloader",
+      "SPDXID": "SPDXRef-Package-70",
+      "versionInfo": "6.21.0",
+      "downloadLocation": "https://github.com/pyinstaller/pyinstaller/tree/v6.21.0",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: GPL with bootloader exception."
+    },
+    {
+      "name": "Inno Setup installation engine",
+      "SPDXID": "SPDXRef-Package-71",
+      "versionInfo": "7.1.1",
+      "downloadLocation": "https://jrsoftware.org/",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "runtime. Metadata license: Inno Setup License. Compiler distribution terms included."
+    },
+    {
+      "name": "PyInstaller",
+      "SPDXID": "SPDXRef-Package-72",
+      "versionInfo": "6.21.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "development. Metadata license: NOASSERTION."
+    },
+    {
+      "name": "Inno Setup Compiler",
+      "SPDXID": "SPDXRef-Package-73",
+      "versionInfo": "7.1.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "development. Metadata license: NOASSERTION."
+    },
+    {
+      "name": "Node.js",
+      "SPDXID": "SPDXRef-Package-74",
+      "versionInfo": "24.22.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "development. Metadata license: NOASSERTION."
+    },
+    {
+      "name": "Vite",
+      "SPDXID": "SPDXRef-Package-75",
+      "versionInfo": "8.3.8",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "development. Metadata license: NOASSERTION."
+    },
+    {
+      "name": "TypeScript",
+      "SPDXID": "SPDXRef-Package-76",
+      "versionInfo": "7.0.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "development. Metadata license: NOASSERTION."
+    },
+    {
+      "name": "Vitest",
+      "SPDXID": "SPDXRef-Package-77",
+      "versionInfo": "5.1.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "development. Metadata license: NOASSERTION."
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-1"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-2"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-3"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-4"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-5"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-6"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-7"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-8"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-9"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-10"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-11"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-12"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-13"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-14"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-15"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-16"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-17"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-18"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-19"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-20"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-21"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-22"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-23"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-24"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-25"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-26"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-27"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-28"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-29"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-30"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-31"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-32"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-33"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-34"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-35"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-36"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-37"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-38"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-39"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-40"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-41"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-42"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-43"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-44"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-45"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-46"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-47"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-48"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-49"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-50"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-51"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-52"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-53"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-54"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-55"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-56"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-57"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-58"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-59"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-60"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-61"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-62"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-63"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-64"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-65"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-66"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-67"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-68"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-69"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-70"
+    },
+    {
+      "spdxElementId": "SPDXRef-StrideFluxInstaller",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-71"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-72",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-StrideFluxInstaller"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-73",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-StrideFluxInstaller"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-74",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-StrideFluxInstaller"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-75",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-StrideFluxInstaller"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-76",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-StrideFluxInstaller"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-77",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-StrideFluxInstaller"
+    }
+  ]
+}

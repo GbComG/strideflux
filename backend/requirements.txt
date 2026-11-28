@@ -1,0 +1,20 @@
+# RunnerData 后端依赖（Python 3.14）
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0.36,<3.0
+alembic>=1.13
+pymysql>=1.1
+pydantic>=2.9
+pydantic-settings>=2.5
+python-dotenv>=1.0
+pandas>=2.2
+# 时区数据：Windows 上 zoneinfo 依赖 tzdata（用户 IANA 时区是活动时间换算的正确性前提）
+tzdata>=2024.1
+numpy>=2.0
+cryptography>=43
+pyyaml>=6.0
+jsonschema>=4.23
+python-multipart>=0.0.9   # multipart/form-data 上传（/data/import/preview 的 file/format/mapping）
+# 测试
+pytest>=8.3
+httpx>=0.27

@@ -1,0 +1,216 @@
+{
+  "_fixture": {
+    "kind": "offline_coros_activity",
+    "labelId": "480563699665371841",
+    "sportType": 103,
+    "provenance": {
+      "summary": "负责人提供的真实 COROS 活动摘要（2026-09-24，Track Run，4.00 km，14:27，平均配速 3:37/km，平均心率 169，平均步频 182，平均功率 275，平均步幅 1.52，Training Load 83）",
+      "lap_structure": "负责人提供：4 个 1000m 分段 + 10 个 400m 分段；两组总时长均为 867s",
+      "lap_values": "分段逐圈数值为离线测试重建，仅保证距离、圈数、总时长、平均区间与样本一致；未再次调用真实 COROS 业务工具",
+      "start_time": "原始样本只提供日期，未提供具体起跑时刻；startTimestamp 按 2026-09-24 00:00 Asia/Shanghai 构造"
+    }
+  },
+  "summary": {
+    "labelId": "480563699665371841",
+    "sportType": 103,
+    "sportTypeName": "Track Run",
+    "date": "2026-09-24",
+    "startTimestamp": 1790179200,
+    "workoutTime": 867,
+    "distance": 4.0,
+    "avgPace": "3:37",
+    "avgHeartRate": 169,
+    "avgCadence": 182,
+    "avgPower": 275,
+    "avgStrideLength": 1.52,
+    "trainingLoad": 83
+  },
+  "lapGroups": {
+    "1000m": [
+      {
+        "distance": 1.0,
+        "duration": 216,
+        "cumulativeTime": 216,
+        "avgPace": "3:36",
+        "avgPower": 268,
+        "avgHeartRate": 166,
+        "maxHeartRate": 176,
+        "avgCadence": 181,
+        "groundContactTime": 219,
+        "avgStrideLength": 1.53,
+        "verticalOscillation": 64
+      },
+      {
+        "distance": 1.0,
+        "duration": 217,
+        "cumulativeTime": 433,
+        "avgPace": "3:37",
+        "avgPower": 275,
+        "avgHeartRate": 169,
+        "maxHeartRate": 178,
+        "avgCadence": 182,
+        "groundContactTime": 218,
+        "avgStrideLength": 1.52,
+        "verticalOscillation": 65
+      },
+      {
+        "distance": 1.0,
+        "duration": 217,
+        "cumulativeTime": 650,
+        "avgPace": "3:37",
+        "avgPower": 280,
+        "avgHeartRate": 171,
+        "maxHeartRate": 180,
+        "avgCadence": 183,
+        "groundContactTime": 216,
+        "avgStrideLength": 1.51,
+        "verticalOscillation": 66
+      },
+      {
+        "distance": 1.0,
+        "duration": 217,
+        "cumulativeTime": 867,
+        "avgPace": "3:37",
+        "avgPower": 276,
+        "avgHeartRate": 170,
+        "maxHeartRate": 181,
+        "avgCadence": 182,
+        "groundContactTime": 217,
+        "avgStrideLength": 1.52,
+        "verticalOscillation": 65
+      }
+    ],
+    "400m": [
+      {
+        "distance": 0.4,
+        "duration": 86,
+        "cumulativeTime": 86,
+        "avgPace": 215,
+        "avgPower": 255,
+        "avgHeartRate": 160,
+        "maxHeartRate": 170,
+        "avgCadence": 180,
+        "groundContactTime": 224,
+        "avgStrideLength": 1.48,
+        "verticalOscillation": 61
+      },
+      {
+        "distance": 0.4,
+        "duration": 86,
+        "cumulativeTime": 172,
+        "avgPace": 215,
+        "avgPower": 258,
+        "avgHeartRate": 161,
+        "maxHeartRate": 171,
+        "avgCadence": 181,
+        "groundContactTime": 223,
+        "avgStrideLength": 1.49,
+        "verticalOscillation": 62
+      },
+      {
+        "distance": 0.4,
+        "duration": 86,
+        "cumulativeTime": 258,
+        "avgPace": 215,
+        "avgPower": 260,
+        "avgHeartRate": 162,
+        "maxHeartRate": 172,
+        "avgCadence": 181,
+        "groundContactTime": 222,
+        "avgStrideLength": 1.49,
+        "verticalOscillation": 62
+      },
+      {
+        "distance": 0.4,
+        "duration": 87,
+        "cumulativeTime": 345,
+        "avgPace": 217.5,
+        "avgPower": 270,
+        "avgHeartRate": 166,
+        "maxHeartRate": 176,
+        "avgCadence": 182,
+        "groundContactTime": 219,
+        "avgStrideLength": 1.51,
+        "verticalOscillation": 64
+      },
+      {
+        "distance": 0.4,
+        "duration": 87,
+        "cumulativeTime": 432,
+        "avgPace": 217.5,
+        "avgPower": 275,
+        "avgHeartRate": 168,
+        "maxHeartRate": 178,
+        "avgCadence": 182,
+        "groundContactTime": 218,
+        "avgStrideLength": 1.52,
+        "verticalOscillation": 65
+      },
+      {
+        "distance": 0.4,
+        "duration": 87,
+        "cumulativeTime": 519,
+        "avgPace": 217.5,
+        "avgPower": 280,
+        "avgHeartRate": 170,
+        "maxHeartRate": 180,
+        "avgCadence": 183,
+        "groundContactTime": 216,
+        "avgStrideLength": 1.53,
+        "verticalOscillation": 66
+      },
+      {
+        "distance": 0.4,
+        "duration": 87,
+        "cumulativeTime": 606,
+        "avgPace": 217.5,
+        "avgPower": 282,
+        "avgHeartRate": 171,
+        "maxHeartRate": 181,
+        "avgCadence": 183,
+        "groundContactTime": 215,
+        "avgStrideLength": 1.53,
+        "verticalOscillation": 66
+      },
+      {
+        "distance": 0.4,
+        "duration": 87,
+        "cumulativeTime": 693,
+        "avgPace": 217.5,
+        "avgPower": 278,
+        "avgHeartRate": 170,
+        "maxHeartRate": 180,
+        "avgCadence": 183,
+        "groundContactTime": 216,
+        "avgStrideLength": 1.52,
+        "verticalOscillation": 65
+      },
+      {
+        "distance": 0.4,
+        "duration": 87,
+        "cumulativeTime": 780,
+        "avgPace": 217.5,
+        "avgPower": 272,
+        "avgHeartRate": 168,
+        "maxHeartRate": 178,
+        "avgCadence": 182,
+        "groundContactTime": 218,
+        "avgStrideLength": 1.52,
+        "verticalOscillation": 65
+      },
+      {
+        "distance": 0.4,
+        "duration": 87,
+        "cumulativeTime": 867,
+        "avgPace": 217.5,
+        "avgPower": 265,
+        "avgHeartRate": 166,
+        "maxHeartRate": 176,
+        "avgCadence": 182,
+        "groundContactTime": 219,
+        "avgStrideLength": 1.51,
+        "verticalOscillation": 64
+      }
+    ]
+  }
+}

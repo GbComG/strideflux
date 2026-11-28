@@ -1,0 +1,92 @@
+# ---------- 通用 ----------
+.env
+.env.*
+!.env.example
+*.log
+# 例外：仅放行整理过的验收证据日志（D-19 要求证据可交付）。
+# 其它位置的临时日志（backend/*.log、根目录 *.log、frontend/*.log 等）仍然忽略；
+# 未来阶段新增证据目录沿用 evidence/phase*/ 命名即可自动纳入。
+!evidence/phase*/*.log
+# 同上，放行 evidence/phase*/<子目录>/*.log（如 evidence/phase2/acceptance/）。
+# 只补这一层，不改变全局 *.log 忽略策略；evidence/**/raw/ 的忽略仍然优先。
+!evidence/phase*/*/*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
+
+# ---------- Node / 前端 ----------
+node_modules/
+frontend/dist/
+.vite/
+*.tsbuildinfo
+
+# ---------- 本机开发实例与证据原始产物 ----------
+.dev/
+evidence/**/raw/
+*.err
+*.pid
+# 导入预览/上传测试在工作目录留下的临时文件（应由测试写入临时目录；此处兜底）
+/backend/tmp*
+/backend/tmp_pytest/
+# pytest 自建临时根：%TEMP% 不可写时回落到 backend/，形如 backend/pytest-of-<用户名>/
+# 只按固定前缀目录忽略；backend 根的随机名文件不在此列（不加宽泛通配，避免误忽略正常文件）
+/backend/pytest-of-*/
+
+# ---------- 敏感物（凭证、Token、导出数据） ----------
+garmin_tokens/
+coros_tokens/
+*.token
+*.pem
+*.key
+*.p12
+*.pfx
+*.dpapi
+*.dpapi.json
+credentials*.json
+data/private/
+
+# ---------- 私有厂商证据与本地数据库（Stage C） ----------
+# COROS owner-reads 是真实厂商响应，禁止进入 Git；Garmin 原始响应走 evidence/**/raw/。
+evidence/**/owner-reads/
+evidence/**/private/
+# 隔离测试残留：本地 SQLite、迁移锁、sitecustomize，可由测试重新生成。
+stage2-isolated-test/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# ---------- 编辑器 ----------
+.idea/
+.vscode/
+
+# Public snapshot excludes local backups and raw evidence.
+/evidence/
+/00_原始资料/
+/docs/development/
+private-backups/
+**/owner-reads/
+**/dpapi/
+**/DPAPI/
+**/tokens/
+**/credentials/
+**/raw-vendor/
+**/provider-response/
+*.fit
+*.gpx
+*.tcx

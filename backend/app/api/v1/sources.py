@@ -1,0 +1,553 @@
+"""数据源端点：列表/新建/测试连接/能力检查/手动同步/任务与日志。
+
+本轮变更（双 MCP 接入层集成）：
+- `POST /sources`：可新建 `garmin_mcp` / `coros_mcp` / `manual` 数据源（只写非敏感 `config`，
+  **不接受明文凭证**——授权模块未接线，收到 `credentials` 直接 422 而不是假装加密成功）；
+- `POST /sources/{id}/test`：连接握手（Garmin HTTP / COROS 官方 MCP）；
+- `GET /sources/{id}/capabilities`：在线工具清单（未在线核验时如实返回空并说明原因）；
+- `POST /sources/{id}/sync`：走唯一入口 `SyncService`，返回任务投影（同步执行、非后台队列）。
+
+`PATCH` / `DELETE` 仍为 501（改配置与删源涉及凭证生命周期，留待授权模块）。
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Literal
+
+from fastapi import APIRouter, Body, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.adapters import coros_mcp_client
+from app.adapters.base import AdapterError, ConnectionResult
+from app.api.v1.deps import CurrentUser, DbSession
+from app.core.db import SessionLocal
+from app.core.errors import AppError, ConflictError, NotImplementedFeatureError, NotFoundError, ValidationAppError
+from app.core.logging import get_logger
+from app.models.source import SOURCE_TYPES, DataSource
+from app.repository import sync as sync_repo
+from app.services.analysis import resolve_user_timezone
+from app.services.coros_oauth import CALLBACK_PATH, CorosOAuthError, CorosOAuthService, get_coros_oauth_service
+from app.services.source_adapter import (
+    SYNCABLE_SOURCE_TYPES,
+    apply_adapter_timezone,
+    build_adapter,
+    source_config,
+)
+from app.services.garmin_sidecar import MANAGED
+from app.services.sync import SyncRequest, get_sync_service
+
+router = APIRouter(tags=["sources"])
+logger = get_logger("runnerdata.sources")
+
+_MSG = "改配置/删除数据源涉及凭证生命周期，授权模块未接线；本轮只开放新建、测试连接、能力检查与手动同步"
+#: 允许在 `config` 里出现的键（非敏感）；未知键一律拒绝，避免把任意 JSON 写进配置。
+_CONFIG_KEYS = {"endpoint", "timeout_s", "page_size", "max_pages", "tz_offset_min", "transport"}
+
+
+class SourceCreateIn(BaseModel):
+    source_type: str
+    name: str = Field(min_length=1, max_length=64)
+    implementation: str | None = None
+    config: dict | None = None
+    credentials: dict | None = None
+
+
+class SyncTriggerIn(BaseModel):
+    since: datetime | None = None
+    until: datetime | None = None
+    full: bool = False
+    scope: Literal["activities", "health"] = "activities"
+
+
+class CorosOAuthSourceIn(BaseModel):
+    source_id: int | None = None
+
+
+def _oauth_service(request: Request) -> CorosOAuthService:
+    service = getattr(request.app.state, "coros_oauth_service", None)
+    if isinstance(service, CorosOAuthService):
+        return service
+    service = get_coros_oauth_service()
+    request.app.state.coros_oauth_service = service
+    return service
+
+
+def _coros_source(user: CurrentUser, db, source_id: int | None, *, create: bool) -> DataSource | None:
+    if source_id is not None:
+        source = _get_source(user, db, source_id)
+        if source.source_type != "coros_mcp":
+            raise ValidationAppError("该数据源不是 COROS MCP 数据源", detail={"source_id": source_id})
+        return source
+    rows = [row for row in sync_repo.list_data_sources(user.user_id, db) if row.source_type == "coros_mcp"]
+    if rows:
+        return rows[0]
+    if not create:
+        return None
+    try:
+        source = sync_repo.create_data_source(
+            user.user_id, db,
+            source_type="coros_mcp",
+            name="COROS",
+            implementation="runnerdata_coros_oauth",
+            config_json=None,
+            is_enabled=0,
+            status="configured",
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        rows = [row for row in sync_repo.list_data_sources(user.user_id, db) if row.source_type == "coros_mcp"]
+        if rows:
+            return rows[0]
+        raise ConflictError("创建 COROS 数据源失败：同名记录已存在", detail={"reason": "coros_source_conflict"}) from exc
+    return source
+
+
+def _oauth_state_out(source: DataSource, service: CorosOAuthService) -> dict:
+    state = service.status(source.user_id, source.id)
+    # Project the retryable handshake state using the existing configured/disabled DB row.
+    source_status = source.status
+    if state.authorized and source_status == "configured" and not source.is_enabled:
+        source_status = "connection_test_failed"
+    return {
+        **state.as_dict(),
+        "source_name": source.name,
+        "source_status": source_status,
+    }
+
+
+def _ds_out(source: DataSource) -> dict:
+    return {
+        "id": source.id,
+        "source_type": source.source_type,
+        "name": source.name,
+        "implementation": source.implementation,
+        "status": source.status,
+        "is_enabled": bool(source.is_enabled),
+        "schedule_enabled": bool(source.schedule_enabled),
+        "last_connected_at": source.last_connected_at,
+        "last_synced_at": source.last_synced_at,
+        "last_sync_result": source.last_sync_result,
+        "credential_hint": "****" if source.credentials_enc else None,
+    }
+
+
+def _job_out(job) -> dict:
+    return {
+        "id": job.id,
+        "data_source_id": job.data_source_id,
+        "trigger_type": job.trigger_type,
+        "status": job.status,
+        "fetched": job.fetched,
+        "created": job.created_count,
+        "updated": job.updated_count,
+        "merged": job.merged_count,
+        "skipped_duplicate": job.skipped_duplicate,
+        "skipped_invalid": job.skipped_invalid,
+        "failed_records": job.failed_records,
+        "pages": job.pages,
+        "duration_ms": job.duration_ms,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
+        "error_code": job.error_code,
+        "error_message": job.error_message,
+        "training_metrics": (job.checkpoint or {}).get("training_metrics"),
+        "health": (job.checkpoint or {}).get("health"),
+        "scope": (job.checkpoint or {}).get("scope", "activities"),
+    }
+
+
+def _get_source(user: CurrentUser, db, source_id: int) -> DataSource:
+    source = sync_repo.get_data_source(user.user_id, db, source_id)
+    if source is None:
+        raise NotFoundError(f"数据源 {source_id} 不存在或不属于当前用户")
+    return source
+
+
+@router.get("/sources", summary="数据源列表")
+def list_sources(user: CurrentUser, db: DbSession) -> dict:
+    rows = sync_repo.list_data_sources(user.user_id, db)
+    return {"items": [_ds_out(row) for row in rows], "total": len(rows)}
+
+
+@router.post("/sources", status_code=status.HTTP_201_CREATED, summary="新建数据源配置")
+def create_source(user: CurrentUser, db: DbSession, payload: SourceCreateIn, request: Request) -> dict:
+    if payload.source_type not in SOURCE_TYPES:
+        raise ValidationAppError(
+            f"source_type 必须是 {SOURCE_TYPES} 之一", detail={"given": payload.source_type}
+        )
+    if payload.credentials:
+        raise ValidationAppError(
+            "本轮不接受明文凭证：授权模块未接线，请勿提交 credentials",
+            detail={"hint": "Garmin 走本地 loopback MCP 无需凭证；COROS 需先完成 OAuth 接入"},
+        )
+    config = dict(payload.config or {})
+    unknown = sorted(set(config) - _CONFIG_KEYS)
+    if unknown:
+        raise ValidationAppError("config 含未知键", detail={"unknown": unknown, "allowed": sorted(_CONFIG_KEYS)})
+    if payload.source_type == "coros_mcp" and config:
+        raise ValidationAppError("COROS 的连接参数尚未核验，config 暂不接受任何键")
+
+    managed = payload.implementation == MANAGED
+    if managed:
+        if payload.source_type != "garmin_mcp" or config:
+            raise ValidationAppError("本机 Garmin 数据源由桌面服务管理连接参数")
+        manager = getattr(request.app.state, "garmin_sidecar", None)
+        if manager is None or manager.owner != user.user_id or manager.status()["state"] != "ready":
+            raise ConflictError("请先在数据源页启动本机 Garmin 服务")
+
+    name = payload.name.strip()
+    if not name:
+        raise ValidationAppError("name 不能为空")
+    try:
+        source = sync_repo.create_data_source(
+            user.user_id, db,
+            source_type=payload.source_type,
+            name=name,
+            implementation=payload.implementation,
+            config_json=config or None,
+            is_enabled=int(managed),
+            status="configured",
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError(
+            f"同名数据源已存在：{payload.source_type}/{name}",
+            detail={"source_type": payload.source_type, "name": name},
+        ) from exc
+    return _ds_out(source)
+
+
+@router.post("/sources/coros/oauth/start", summary="启动 COROS OAuth 授权")
+def coros_oauth_start(
+    user: CurrentUser, db: DbSession, request: Request, response: Response,
+    payload: CorosOAuthSourceIn | None = Body(default=None),
+) -> dict:
+    service = _oauth_service(request)
+    with service.connection_update():
+        source = _coros_source(user, db, payload.source_id if payload else None, create=True)
+        callback_uri = f"{str(request.base_url).rstrip('/')}{CALLBACK_PATH}"
+        result = service.start(user.user_id, source.id, callback_uri)
+    response.headers["Cache-Control"] = "no-store"
+    return {**result, "source_name": source.name}
+
+
+@router.get("/sources/coros/oauth/status", summary="COROS OAuth 授权状态（不触发网络）")
+def coros_oauth_status(
+    user: CurrentUser, db: DbSession, request: Request,
+    source_id: int | None = Query(default=None),
+) -> dict:
+    source = _coros_source(user, db, source_id, create=False)
+    service = _oauth_service(request)
+    if source is None:
+        return {
+            "source_id": None, "authorized": False, "state": "not_connected",
+            "expires_at": None, "has_refresh_token": False, "scope": None,
+            "client_id_configured": service.client_id_configured(), "source_name": None,
+            "source_status": None,
+        }
+    return _oauth_state_out(source, service)
+
+
+@router.post("/sources/coros/oauth/refresh", summary="强制刷新 COROS 令牌（不取业务数据）")
+def coros_oauth_refresh(
+    user: CurrentUser, db: DbSession, request: Request,
+    payload: CorosOAuthSourceIn | None = Body(default=None),
+) -> dict:
+    service = _oauth_service(request)
+    with service.connection_update():
+        source = _coros_source(user, db, payload.source_id if payload else None, create=False)
+        if source is None:
+            raise NotFoundError("尚未配置 COROS 数据源")
+        try:
+            service.force_refresh(user.user_id, source.id)
+        except CorosOAuthError as exc:
+            if exc.code in {"AUTH_EXPIRED", "AUTH_REFRESH_UNAVAILABLE"}:
+                source.status = "reauthorization_required"
+                source.is_enabled = 0
+                db.commit()
+            raise
+        return _oauth_state_out(source, service)
+
+
+@router.post("/sources/coros/logout", summary="清除本机 COROS 授权")
+def coros_logout(
+    user: CurrentUser, db: DbSession, request: Request,
+    payload: CorosOAuthSourceIn | None = Body(default=None),
+) -> dict:
+    service = _oauth_service(request)
+    with service.connection_update():
+        source = _coros_source(user, db, payload.source_id if payload else None, create=False)
+        if source is None:
+            raise NotFoundError("尚未配置 COROS 数据源")
+        result = service.logout(user.user_id, source.id)
+        source.status = "configured"
+        source.is_enabled = 0
+        db.commit()
+        return {**result, "source_id": source.id}
+
+
+def _mark_coros_connecting(source: DataSource, db) -> None:
+    # Commit before replacing credentials or starting a handshake. A restart must
+    # never inherit a success flag from the previous credential.
+    if source.status != "connecting" or source.is_enabled:
+        source.status = "connecting"
+        source.is_enabled = 0
+        db.commit()
+
+
+def _verify_coros_connection(source: DataSource, db, service: CorosOAuthService) -> ConnectionResult:
+    _mark_coros_connecting(source, db)
+    try:
+        token = service.get_access_token(source.user_id, source.id, resource=service.region.resource)
+        coros_mcp_client.check_oauth_connection(token, service.region)
+    except (AppError, AdapterError) as exc:
+        code = "AUTH_REQUIRED" if exc.code == "COROS_SECURE_STORE_UNAVAILABLE" else exc.code
+        revoked = code in {"AUTH_EXPIRED", "AUTH_REFRESH_UNAVAILABLE"}
+        source.status = "reauthorization_required" if revoked else "configured"
+        source.is_enabled = 0
+        db.commit()
+        return ConnectionResult(
+            reachable=False, authenticated=False, message=f"{code}: COROS 连接测试未通过",
+            details={"code": code},
+        )
+    source.status = "connected"
+    source.is_enabled = 1
+    source.last_connected_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+    return ConnectionResult(reachable=True, authenticated=True, message="COROS 连接测试通过")
+
+
+def resume_pending_coros_connections(service: CorosOAuthService) -> None:
+    """Retry interrupted handshakes once per app start using persisted credentials."""
+    with SessionLocal() as db:
+        pending = db.execute(
+            select(DataSource.user_id, DataSource.id)
+            .where(DataSource.source_type == "coros_mcp", DataSource.status == "connecting")
+            .order_by(DataSource.id)
+        ).all()
+    for user_id, source_id in pending:
+        try:
+            with service.connection_update(), SessionLocal() as db:
+                source = sync_repo.get_data_source(user_id, db, source_id)
+                if source is not None and source.source_type == "coros_mcp" and source.status == "connecting":
+                    _verify_coros_connection(source, db, service)
+        except Exception:
+            # The committed pending state survives an unexpected failure.
+            logger.warning("coros_connection_resume_failed", extra={"source_id": source_id})
+
+
+def _coros_callback_redirect(result: str) -> RedirectResponse:
+    return RedirectResponse(
+        f"/data/sources?coros={result}", status_code=status.HTTP_303_SEE_OTHER,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+@router.get(
+    "/sources/coros/callback", summary="COROS 官方授权回调",
+    status_code=status.HTTP_303_SEE_OTHER, response_class=RedirectResponse,
+    openapi_extra={"parameters": [
+        {"name": key, "in": "query", "required": False, "schema": {"type": "string"}}
+        for key in ("state", "code", "error", "iss")
+    ]},
+)
+def coros_callback(request: Request, db: DbSession) -> RedirectResponse:
+    service = _oauth_service(request)
+    # Parse callback once. Validation errors must never echo the incoming code.
+    query = request.query_params
+    if any(len(query.getlist(key)) > 1 for key in ("state", "code", "error", "iss")):
+        return _coros_callback_redirect("error&reason=ambiguous_callback")
+    def mark_pending(user_id: int, source_id: int) -> None:
+        source = sync_repo.get_data_source(user_id, db, source_id)
+        if source is None or source.source_type != "coros_mcp":
+            raise CorosOAuthError("COROS 数据源不存在", code="COROS_SOURCE_MISSING", status_code=404)
+        _mark_coros_connecting(source, db)
+
+    with service.connection_update():
+        try:
+            completed = service.complete(
+                query.get("state"), query.get("code"), query.get("error"),
+                issuer=query.get("iss"), callback_uri=str(request.url.replace(query="")),
+                before_save=mark_pending,
+            )
+        except AppError as exc:
+            db.rollback()
+            return _coros_callback_redirect("error&reason=" + exc.code.removeprefix("COROS_").lower())
+        source = sync_repo.get_data_source(completed.user_id, db, completed.source_id)
+        if source is None:
+            db.rollback()
+            return _coros_callback_redirect("error&reason=source_missing")
+        result = _verify_coros_connection(source, db, service)
+        return _coros_callback_redirect("connected" if result.authenticated else "connection_test_failed")
+
+
+@router.patch("/sources/{source_id}", summary="修改数据源配置")
+def patch_source(source_id: int) -> dict:
+    raise NotImplementedFeatureError(_MSG, detail={"source_id": source_id})
+
+
+@router.delete("/sources/{source_id}", summary="删除数据源配置（不删除历史训练）")
+def delete_source(source_id: int) -> dict:
+    raise NotImplementedFeatureError(_MSG, detail={"source_id": source_id})
+
+
+@router.post("/sources/{source_id}/test", summary="测试连接（不取业务数据）")
+def test_source(user: CurrentUser, db: DbSession, source_id: int, request: Request) -> dict:
+    source = _get_source(user, db, source_id)
+    cfg = source_config(source)
+    if source.source_type not in SYNCABLE_SOURCE_TYPES:
+        raise ValidationAppError(
+            f"数据源类型 {source.source_type} 不支持连接测试（手动导入无连接）"
+        )
+    if source.source_type == "coros_mcp":
+        service = _oauth_service(request)
+        with service.connection_update():
+            db.refresh(source)
+            result = _verify_coros_connection(source, db, service)
+    else:
+        result = build_adapter(source).test_connection(cfg)
+    auth_state = "valid" if result.authenticated else "missing"
+    if not result.reachable and "AUTH" not in result.message and "授权" not in result.message:
+        auth_state = "missing"
+    ok = bool(result.reachable and result.authenticated)
+    if source.source_type == "garmin_mcp":
+        ok = ok and (result.details or {}).get("verified") is True
+        if source.implementation != MANAGED:
+            source.status = "connected" if ok else "configured"
+            source.is_enabled = int(ok)
+            if ok:
+                source.last_connected_at = datetime.now(UTC).replace(tzinfo=None)
+            db.commit()
+    return {
+        "ok": ok,
+        "reachable": result.reachable,
+        "authenticated": result.authenticated,
+        "latency_ms": result.latency_ms,
+        "message": result.message,
+        "auth_state": auth_state,
+        "details": result.details,
+    }
+
+
+@router.get("/sources/{source_id}/capabilities", summary="能力检查（工具清单/增量/分页）")
+def capabilities(user: CurrentUser, db: DbSession, source_id: int) -> dict:
+    source = _get_source(user, db, source_id)
+    if source.source_type not in SYNCABLE_SOURCE_TYPES:
+        raise ValidationAppError(
+            f"数据源类型 {source.source_type} 没有 MCP 工具清单（手动导入走文件解析）"
+        )
+    caps = build_adapter(source).list_capabilities(source_config(source))
+    return {
+        "tools": [
+            {"name": tool.name, "description": tool.description, "verified": tool.verified}
+            for tool in caps.tools
+        ],
+        "supports_incremental": caps.supports_incremental,
+        "supports_pagination": caps.supports_pagination,
+        "page_size_max": caps.page_size_max,
+        "supported_sport_types": caps.supported_sport_types,
+        "notes": caps.notes,
+    }
+
+
+@router.post(
+    "/sources/{source_id}/sync",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="触发同步（唯一入口 SyncService）",
+)
+def trigger_sync(
+    user: CurrentUser, db: DbSession, source_id: int,
+    body: SyncTriggerIn | None = Body(default=None),
+) -> dict:
+    """同步执行（非后台队列）：返回结束时任务投影，`status` 说明真实结果。
+
+    契约声明 202「任务已创建」；本实现请求内跑完并把最终状态放在同一响应里，
+    避免"返回 202 但任务永远 pending"的假成功。耗时取决于数据量，前端应设置超时。
+    """
+    source = _get_source(user, db, source_id)
+    if source.source_type not in SYNCABLE_SOURCE_TYPES:
+        raise ValidationAppError(
+            f"数据源类型 {source.source_type} 不走后台同步（手动导入请用 /data/import）"
+        )
+    trigger = body or SyncTriggerIn()
+    if trigger.full and trigger.since is None:
+        raise ValidationAppError(
+            "full 同步必须显式给出 since（避免无界拉取全历史）",
+            detail={"hint": "since=YYYY-MM-DDTHH:MM:SS+08:00"},
+        )
+    adapter = build_adapter(source)
+    # R4-C1（P1-01）：把用户业务时区注入适配器。没有可用时区时绝不猜测：
+    # 数据源自己有显式 tz_offset_min 才允许继续（由适配器按该偏移解释本地时间），
+    # 否则在发起任何请求前就明确失败。
+    try:
+        timezone_name = resolve_user_timezone(user.user_id, db)
+    except ValidationAppError:
+        if getattr(adapter, "tz_offset_min", None) is None:
+            raise
+        timezone_name = None
+    apply_adapter_timezone(adapter, timezone_name)
+    outcome = get_sync_service().run_sync(
+        user.user_id, db,
+        SyncRequest(
+            data_source_id=source.id,
+            trigger_type="manual",
+            since=trigger.since,
+            until=trigger.until,
+            full=trigger.full,
+            scope=trigger.scope,
+        ),
+        adapter=adapter,
+    )
+    job = sync_repo.get_sync_job(user.user_id, db, outcome.job_id)
+    payload = _job_out(job) if job is not None else {
+        "id": outcome.job_id, "data_source_id": source.id, "trigger_type": "manual",
+        "status": outcome.status, "fetched": outcome.fetched, "created": outcome.created,
+        "updated": outcome.updated, "merged": outcome.merged,
+        "skipped_duplicate": outcome.skipped_duplicate,
+        "skipped_invalid": outcome.skipped_invalid, "failed_records": outcome.failed_records,
+        "error_code": outcome.error_code, "error_message": outcome.error_message,
+        "training_metrics": outcome.training_metrics,
+    }
+    payload["events"] = outcome.events
+    return payload
+
+
+@router.get("/sources/{source_id}/sync-jobs", summary="同步任务列表")
+def list_jobs(user: CurrentUser, db: DbSession, source_id: int, limit: int = Query(default=20, ge=1, le=100)) -> dict:
+    _get_source(user, db, source_id)
+    jobs = sync_repo.list_sync_jobs(user.user_id, db, data_source_id=source_id, limit=limit)
+    return {"items": [_job_out(job) for job in jobs], "total": len(jobs)}
+
+
+@router.get("/sources/{source_id}/logs", summary="同步日志")
+def list_logs(user: CurrentUser, db: DbSession, source_id: int, job_id: int | None = Query(default=None)) -> dict:
+    _get_source(user, db, source_id)
+    if job_id is None:
+        jobs = sync_repo.list_sync_jobs(user.user_id, db, data_source_id=source_id, limit=1)
+        if not jobs:
+            return {"items": [], "total": 0}
+        job_id = jobs[0].id
+    events = sync_repo.list_sync_events(user.user_id, db, job_id)
+    if events is None:
+        raise NotFoundError(f"同步任务 {job_id} 不存在或不属于当前用户")
+    return {
+        "items": [
+            {
+                "id": ev.id,
+                "sync_job_id": ev.sync_job_id,
+                "level": ev.level,
+                "event_type": ev.event_type,
+                "code": ev.code,
+                "message": ev.message,
+                "created_at": ev.created_at,
+            }
+            for ev in events
+        ],
+        "total": len(events),
+    }

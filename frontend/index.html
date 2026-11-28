@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="长风赴遥 · StrideFlux，开放式运动数据与智能分析平台" />
+    <title>长风赴遥 · StrideFlux</title>
+    <link rel="icon" href="/assets/brand/favicon.ico" sizes="any">
+    <script>
+      // 首屏主题与语言：在首次绘制前从 localStorage 恢复，避免深色用户看到白闪。
+      // 键名与 src/theme/store.ts、src/i18n/store.ts 保持一致。
+      (function () {
+        var root = document.documentElement;
+        try {
+          var theme = window.localStorage.getItem('runnerdata.theme');
+          if (theme !== 'light' && theme !== 'dark') theme = 'dark';
+          root.setAttribute('data-theme', theme);
+          root.style.colorScheme = theme;
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.setAttribute('content', theme);
+          var locale = window.localStorage.getItem('runnerdata.locale');
+          if (locale === 'en-US' || locale === 'zh-CN') root.setAttribute('lang', locale);
+        } catch (error) {
+          root.setAttribute('data-theme', 'dark');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
