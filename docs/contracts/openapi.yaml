@@ -546,7 +546,11 @@ paths:
         '204': { description: 已受理取消。通过流程状态或同步任务确认最终结果 }
         '403': { description: 需要桌面会话和同源请求 }
         '404': { description: 确认不存在或已结束 }
-        '409': { description: 任务已进入收尾阶段，未接受新的取消请求 }
+        '409':
+          description: 准入锁忙（MCP_CANCEL_ADMISSION_BUSY，可重试）或任务已进入收尾阶段（MCP_SYNC_ALREADY_FINISHING）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /sources/{id}/sync-jobs:
     get:

@@ -100,9 +100,12 @@ async def decide_sync_approval(source_id: int, flow_id: UUID, request: Request, 
 
 @router.delete("/sources/{source_id}/sync-approvals/{flow_id}", status_code=204,
                summary="取消当前读取确认")
-async def cancel_sync_approval(source_id: int, flow_id: UUID, request: Request, user: CurrentUser):
+def cancel_sync_approval(source_id: int, flow_id: UUID, request: Request, user: CurrentUser):
     flow = _desktop_owner_flows(request).get(flow_id.hex, user.user_id, source_id)
-    if not flow.cancel():
+    accepted = flow.cancel()
+    if accepted is None:
+        raise ConflictError("暂未受理取消，请重试", code="MCP_CANCEL_ADMISSION_BUSY", detail={"retryable": True})
+    if not accepted:
         raise ConflictError("同步已进入收尾阶段", code="MCP_SYNC_ALREADY_FINISHING")
 
 

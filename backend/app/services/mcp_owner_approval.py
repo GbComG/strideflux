@@ -15,12 +15,9 @@ from app.core.errors import ConflictError, NotFoundError
 
 
 APPROVAL_TIMEOUT_S = 90
-#: How long ``cancel`` waits for an in-progress wire entry before acknowledging anyway.
-#: The wait only orders the two threads; correctness comes from the stop flag and the
-#: entry counter, both of which are read and written under the flow condition.
+#: A cancellation that cannot acquire admission in this time can be retried.
 CANCEL_ADMISSION_WAIT_S = 0.5
-#: Upper bound for one read to wait its turn on the wire entry. The entry lock is only
-#: held across the HTTP request/response-header phase, never across the body read.
+#: Upper bound for waiting to hand a read to the transport.
 ENTRY_ADMISSION_WAIT_S = 60
 DESKTOP_RUN = uuid4().hex
 active_flow: ContextVar[OwnerFlow | None] = ContextVar("mcp_owner_flow", default=None)
@@ -108,18 +105,15 @@ class OwnerFlow:
         self._sealed = False
         self._request_in_flight = False
         self._dispatched_reads = 0
-        #: Wire-entry arbitration. Held from the admission check until the transport has
-        #: accepted the request (response headers received), so ``cancel`` can never slip
-        #: into the gap between "read admitted" and "read on the wire".
+        # Held from the last stop check until the transport accepts the read.
         self._admission = Lock()
-        #: Reads whose transport entry is currently executing inside that lock.
-        self._entries = 0
+        self._dispatching = False
 
     def snapshot(self) -> dict:
         with self.condition:
             challenge = self.challenge if self.state == "APPROVAL_REQUIRED" else None
             return {"state": self.state, "challenge": challenge,
-                    "request_in_flight": self._request_in_flight or self._entries > 0,
+                    "request_in_flight": self._request_in_flight,
                     "dispatched_reads": self._dispatched_reads}
 
     def decide(self, challenge_id: str, decision: str, binding: dict) -> None:
@@ -135,14 +129,10 @@ class OwnerFlow:
                 self.stop_code = "OWNER_APPROVAL_REJECTED"
             self.condition.notify_all()
 
-    def cancel(self) -> bool:
-        """Record the stop under the lock that admits outgoing reads.
-
-        Cancellation and the wire entry share ``_admission``. Whichever takes it first
-        decides: an accepted stop means no read can start afterwards, and an entry that
-        already holds it is reported as in flight and will be counted when accepted.
-        """
-        admitted = self._admission.acquire(timeout=CANCEL_ADMISSION_WAIT_S)
+    def cancel(self, *, timeout: float = CANCEL_ADMISSION_WAIT_S) -> bool | None:
+        """Return True if accepted, False if sealed, or None if admission is busy."""
+        if not self._admission.acquire(timeout=timeout):
+            return None
         try:
             with self.condition:
                 if self.stop_code:
@@ -154,8 +144,7 @@ class OwnerFlow:
                 self.condition.notify_all()
                 return True
         finally:
-            if admitted:
-                self._admission.release()
+            self._admission.release()
 
     def check(self):
         with self.condition:
@@ -164,7 +153,7 @@ class OwnerFlow:
 
     def finish(self, status: str):
         with self.condition:
-            if self._request_in_flight or self._entries:
+            if self._dispatching:
                 raise RuntimeError("MCP request still in flight at sync completion")
             self._sealed = True
             self.state = {"succeeded": "SYNCED", "cancelled": "CANCELLED"}.get(status, "FAILED")
@@ -192,55 +181,47 @@ class OwnerFlow:
         """
         with self.condition:
             self.check()
-            if (self._sealed or self._request_in_flight or self._entries
-                    or self.state != "APPROVED"):
+            if self._sealed or self._dispatching or self.state != "APPROVED":
                 raise AdapterError("此读取请求尚未得到负责人确认", code="OWNER_APPROVAL_REQUIRED")
+            self._dispatching = True
         try:
             yield
         finally:
             with self.condition:
                 self._request_in_flight = False
+                self._dispatching = False
 
     def enter_transport(self, enter):
-        """Hand one read to the transport, or lose the race to cancellation.
-
-        ``enter`` performs the request/response-header phase and returns the accepted
-        handle, or ``(None, error)`` when the server answered with an HTTP error status.
-        The admission lock is held across that call, so a concurrent cancel either waits
-        here and revokes the read before it reaches the wire, or observes
-        ``_entries > 0`` and acknowledges that the read is already being handed over.
-        Cancellation can therefore never acknowledge a read that has not started and
-        still let it through afterwards.
-        """
+        """Hold admission until the transport calls accept before doing I/O."""
         if not self._admission.acquire(timeout=ENTRY_ADMISSION_WAIT_S):
             raise AdapterError("等待 MCP 传输受理超时", code="TRANSPORT_ERROR", retryable=True)
+        accepted = False
+
+        def accept():
+            nonlocal accepted
+            with self.condition:
+                self._dispatched_reads += 1
+                self._request_in_flight = True
+                self.state = "SYNCING"
+                accepted = True
+            self._admission.release()
+
         try:
             with self.condition:
                 self.check()
-                if (self._sealed or self._request_in_flight or self._entries
-                        or self.state != "APPROVED"):
+                if self._sealed or not self._dispatching or self.state != "APPROVED":
                     raise AdapterError("此读取请求尚未得到负责人确认", code="OWNER_APPROVAL_REQUIRED")
-                # Counted before the call so a cancellation accepted in the admission
-                # window reports an entry that is truly crossing the wire: past this
-                # point the read is committed and can no longer be revoked.
-                self._entries += 1
-                self._dispatched_reads += 1
-                self.state = "SYNCING"
-            try:
-                opened = enter()
-            except BaseException:
-                # No response was accepted, so the read never reached the transport:
-                # release the admission and withdraw the provisional dispatch record.
+            return enter(accept)
+        except BaseException:
+            if accepted:
+                # Preserve the existing count rollback when opening fails without a response.
                 with self.condition:
-                    self._entries -= 1
                     self._dispatched_reads -= 1
-                raise
-            with self.condition:
-                self._entries -= 1
-                self._request_in_flight = True
-            return opened
+                    self._request_in_flight = False
+            raise
         finally:
-            self._admission.release()
+            if not accepted:
+                self._admission.release()
 
     def request(self, proposed: ProposedRead) -> dict:
         if self.provider != proposed.provider or self.audit is None:
@@ -297,5 +278,6 @@ class OwnerFlows:
 
     def cancel_all(self):
         with self.lock:
-            for flow in self.active.values():
-                flow.cancel()
+            flows = list(self.active.values())
+        for flow in flows:
+            flow.cancel(timeout=-1)

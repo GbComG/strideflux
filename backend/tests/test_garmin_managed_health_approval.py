@@ -162,7 +162,7 @@ def test_managed_health_uses_release_launch_allowlist(db, seeded_user, tmp_path,
                 data = {"content": [{"type": "text", "text": json.dumps(values[name])}], "isError": False}
             return Response(request, 200, {"jsonrpc": "2.0", "id": payload["id"], "result": data})
 
-        monkeypatch.setattr(transport, "_direct_open", open_mock)
+        monkeypatch.setattr(transport, "_open_http", open_mock)
         with pytest.raises(AdapterError) as blocked:
             garmin_mcp_client.t10_raw_post(
                 {"method": "tools/call", "params": {"name": "delete_activity", "arguments": {}}},

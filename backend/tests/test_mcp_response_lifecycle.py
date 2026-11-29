@@ -98,7 +98,7 @@ def short_approval(monkeypatch):
 
 def gated_transport(monkeypatch, gate, *, status, failure=None):
     """Route every tools/call at the wire to a gated 200 or 503 response."""
-    reply = transport._direct_open
+    reply = transport._open_http
 
     def opened(request, *, timeout):
         payload = json.loads(request.data)
@@ -112,7 +112,7 @@ def gated_transport(monkeypatch, gate, *, status, failure=None):
         raise HTTPError(request.full_url, 503, "synthetic", {"Content-Type": "application/json"},
                         GatedBody(raw or b'{"error":"unavailable"}', gate, failure))
 
-    monkeypatch.setattr(transport, "_direct_open", opened)
+    monkeypatch.setattr(transport, "_open_http", opened)
 
 
 def drive_to_the_body(client, route, pool):
@@ -177,7 +177,7 @@ def test_response_failure_still_clears_the_lease(harness, db, monkeypatch, finis
 def test_transport_failure_before_a_response_is_not_counted(harness, db, monkeypatch, finished, short_approval):
     client, route, model = harness
     reached = Event()
-    reply = transport._direct_open
+    reply = transport._open_http
 
     def refused(request, *, timeout):
         if json.loads(request.data)["method"] == "tools/call":
@@ -185,7 +185,7 @@ def test_transport_failure_before_a_response_is_not_counted(harness, db, monkeyp
             raise ConnectionResetError("synthetic transport failure")
         return reply(request, timeout=timeout)
 
-    monkeypatch.setattr(transport, "_direct_open", refused)
+    monkeypatch.setattr(transport, "_open_http", refused)
     with ThreadPoolExecutor(1) as pool:
         route_id, work, _ = drive_to_the_body(client, route, pool)
         assert reached.wait(8)
@@ -206,7 +206,8 @@ def test_parallel_reads_keep_separate_in_flight_counts():
     def run(index):
         flow, gate = flows[index], gates[index]
 
-        def enter():
+        def enter(accept):
+            accept()
             opened.append(index)
             gate.stop()
             return "response", None

@@ -158,7 +158,14 @@ class _RejectRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _direct_open(request, *, timeout):
+def _direct_open(request, *, timeout, accept: Callable[[], None] | None = None):
+    if accept is not None:
+        # The transport owns the request from this point, before any HTTP I/O.
+        accept()
+    return _open_http(request, timeout=timeout)
+
+
+def _open_http(request, *, timeout):
     # 只对 COROS MCP 端点使用统一代理；Garmin loopback 等其他链路保持直连。
     proxy_url = network.coros_proxy_url() if request.full_url in _COROS_RESOURCES else None
     # 未配置代理时用空映射显式禁用环境代理；HTTPSHandler 保留证书和主机名校验。
@@ -195,10 +202,12 @@ def _require_owner_approval(payload: dict, endpoint: str) -> None:
     _owner_request.set(None)
 
 
-def _open_wire(request, *, timeout: int):
+def _open_wire(request, *, timeout: int, accept: Callable[[], None] | None = None):
     """Return ``(response, error)``. An HTTPError is a received response, not a failure."""
     try:
-        return _direct_open(request, timeout=timeout), None
+        if accept is None:
+            return _direct_open(request, timeout=timeout), None
+        return _direct_open(request, timeout=timeout, accept=accept), None
     except urllib.error.HTTPError as exc:
         return None, exc
 
@@ -219,7 +228,7 @@ def _open_mcp_post(payload: dict, request, *, timeout: int):
         yield _open_wire(request, timeout=timeout)
         return
     with flow.dispatch():
-        yield flow.enter_transport(lambda: _open_wire(request, timeout=timeout))
+        yield flow.enter_transport(lambda accept: _open_wire(request, timeout=timeout, accept=accept))
 
 
 def _dispatch_owner_read(provider, endpoint, name, arguments, discover, invoke):

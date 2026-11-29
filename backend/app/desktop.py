@@ -249,7 +249,7 @@ def _serve(args, data_root, bundle, notify, stopping, entry_started):
 
                     async def on_tick(self, counter):
                         if stopping.is_set():
-                            app.state.mcp_owner_flows.cancel_all()
+                            await asyncio.to_thread(app.state.mcp_owner_flows.cancel_all)
                             self.should_exit = True
                         return await super().on_tick(counter)
 

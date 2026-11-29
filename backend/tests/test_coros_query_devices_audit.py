@@ -864,7 +864,7 @@ def test_production_has_no_other_coros_wire_or_spike_call_sites():
     backend = Path(__file__).resolve().parents[1]
     allowed = {
         "coros_mcp_client.py": {"_wire_post", "_fixed_coros_post", "_invoke_checked_tool", "_garmin_loopback_post", "_owner_approved_call",
-                                "_require_garmin_loopback", "_direct_open", "_require_owner_approval"},
+                                "_require_garmin_loopback", "_direct_open", "_open_http", "_require_owner_approval"},
         "coros_query_devices_audit.py": {"_fixed_coros_post", "_owner_approved_call"},
         "garmin_mcp_client.py": {"_invoke_checked_tool", "_garmin_loopback_post",
                                  "_require_garmin_loopback", "_direct_open", "_require_owner_approval"},

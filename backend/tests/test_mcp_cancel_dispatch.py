@@ -102,7 +102,7 @@ def test_cancel_after_approval_before_dispatch(harness, db, monkeypatch, termina
 def test_cancel_already_dispatched_and_concurrent_delete(harness, db, monkeypatch, terminal):
     client, path, model = harness
     sent, return_response = Event(), Event()
-    direct_open = transport._direct_open
+    direct_open = transport._open_http
 
     def held_response(request, *, timeout):
         response = direct_open(request, timeout=timeout)
@@ -111,7 +111,7 @@ def test_cancel_already_dispatched_and_concurrent_delete(harness, db, monkeypatc
             assert return_response.wait(10)
         return response
 
-    monkeypatch.setattr(transport, "_direct_open", held_response)
+    monkeypatch.setattr(transport, "_open_http", held_response)
     with ThreadPoolExecutor(5) as executor:
         route, work = start(client, path, executor)
         try:
@@ -228,7 +228,7 @@ def test_cancelling_training_read_preserves_committed_activity_and_retry_counts(
         descriptor = {**deepcopy(model["inventory"][0]), "name": name}
         model["inventory"].append(descriptor)
         monkeypatch.setitem(garmin_contract.PINNED_FINGERPRINTS, name, garmin_contract.fingerprint_tool(descriptor))
-    open_mock = transport._direct_open
+    open_mock = transport._open_http
 
     def one_activity(request, *, timeout):
         response = open_mock(request, timeout=timeout)
@@ -241,7 +241,7 @@ def test_cancelling_training_read_preserves_committed_activity_and_retry_counts(
         body["result"]["content"][0]["text"] = json.dumps({"activities": [activity], "has_more": False})
         return Response(request, 200, body)
 
-    monkeypatch.setattr(transport, "_direct_open", one_activity)
+    monkeypatch.setattr(transport, "_open_http", one_activity)
     for created, duplicate in ((1, 0), (0, 1)):
         with ThreadPoolExecutor(1) as executor:
             route, work = start(client, path, executor, scope="activities")

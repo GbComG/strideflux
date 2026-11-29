@@ -80,7 +80,7 @@ def test_cancel_first_leaves_no_wire_entry():
     with flow.dispatch():
         assert flow.cancel() is True
         with pytest.raises(ApprovalStopped):
-            flow.enter_transport(lambda: entered.append("wire") or accepted())
+            flow.enter_transport(lambda _accept: entered.append("wire") or accepted())
 
     assert entered == [] and snapshot(flow) == {"challenge": None, "request_in_flight": False,
                                                 "dispatched_reads": 0}
@@ -93,7 +93,8 @@ def test_entry_first_is_counted_before_cancel_acknowledges():
     entered, release = Event(), Event()
     observed = {}
 
-    def enter():
+    def enter(accept):
+        accept()
         entered.set()
         assert release.wait(10)
         return accepted()
@@ -124,7 +125,8 @@ def test_cancel_and_entry_race_linearizes():
     entered = []
     result = {}
 
-    def enter():
+    def enter(accept):
+        accept()
         entered.append("wire")
         return accepted()
 
@@ -157,7 +159,8 @@ def test_second_entry_is_rejected_while_the_first_is_on_the_wire():
     entered, release = Event(), Event()
     rejected = []
 
-    def enter():
+    def enter(accept):
+        accept()
         entered.set()
         assert release.wait(10)
         return accepted()
@@ -254,7 +257,7 @@ def test_cancel_while_the_wire_entry_is_crossing(harness, db, monkeypatch, finis
     """The entry already holds the admission lock: the read is counted and kept."""
     client, route, model = harness
     entered, release = Event(), Event()
-    reply = transport._direct_open
+    reply = transport._open_http
 
     def crossing(request, *, timeout):
         payload = json.loads(request.data)
@@ -264,7 +267,7 @@ def test_cancel_while_the_wire_entry_is_crossing(harness, db, monkeypatch, finis
             assert release.wait(10)
         return response
 
-    monkeypatch.setattr(transport, "_direct_open", crossing)
+    monkeypatch.setattr(transport, "_open_http", crossing)
     with ThreadPoolExecutor(2) as pool:
         flow_route, work = start(client, route, pool)
         try:
@@ -311,7 +314,7 @@ def test_cancel_between_tools_stops_every_later_tool(harness, db, finished, comp
 def test_cancel_and_retry_do_not_share_a_read(harness, db, monkeypatch, finished):
     client, route, model = harness
     entered, release = Event(), Event()
-    reply = transport._direct_open
+    reply = transport._open_http
 
     def crossing(request, *, timeout):
         payload = json.loads(request.data)
@@ -321,7 +324,7 @@ def test_cancel_and_retry_do_not_share_a_read(harness, db, monkeypatch, finished
             assert release.wait(10)
         return response
 
-    monkeypatch.setattr(transport, "_direct_open", crossing)
+    monkeypatch.setattr(transport, "_open_http", crossing)
     with ThreadPoolExecutor(3) as pool:
         flow_route, work = start(client, route, pool)
         try:
@@ -361,7 +364,7 @@ def test_restart_cannot_steal_a_source_whose_cancelled_read_is_still_on_the_wire
     """A desktop restart must not recover a source while its cancelled read is still live."""
     client, route, model = harness
     entered, release = Event(), Event()
-    reply = transport._direct_open
+    reply = transport._open_http
 
     def crossing(request, *, timeout):
         payload = json.loads(request.data)
@@ -371,7 +374,7 @@ def test_restart_cannot_steal_a_source_whose_cancelled_read_is_still_on_the_wire
             assert release.wait(10)
         return response
 
-    monkeypatch.setattr(transport, "_direct_open", crossing)
+    monkeypatch.setattr(transport, "_open_http", crossing)
     with ThreadPoolExecutor(1) as pool:
         flow_route, work = start(client, route, pool)
         challenge = pending(client, flow_route)

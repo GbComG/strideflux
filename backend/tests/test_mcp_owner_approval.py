@@ -105,7 +105,7 @@ def harness(request, db, seeded_user, tmp_path, monkeypatch):
             result = {"content": [{"type": "text", "text": json.dumps(data)}], "isError": False}
         return Response(req, 200, {"jsonrpc": "2.0", "id": payload["id"], "result": result})
 
-    monkeypatch.setattr(coros_mcp_client, "_direct_open", reply)
+    monkeypatch.setattr(coros_mcp_client, "_open_http", reply)
     src = repo.create_data_source(seeded_user.id, db, source_type=provider + "_mcp", name="Synthetic",
                                   config_json={"tz_offset_min": 480}, is_enabled=1, status="connected")
     db.commit()
