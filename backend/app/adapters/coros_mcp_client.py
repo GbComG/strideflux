@@ -158,10 +158,43 @@ class _RejectRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+#: Set for the duration of one transport call so the built-in transport can report the
+#: exact moment it takes the request (``opener.open``), instead of the caller guessing it.
+_accepting: ContextVar[Callable[[], None] | None] = ContextVar("mcp_accepting", default=None)
+
+
+class _AcceptingOpener:
+    """The transport acceptance point: announce the handoff, then hand over the request.
+
+    ``accept`` runs here, immediately before the urllib opener takes the request, so the
+    owner flow keeps transport admission right up to the handoff and never publishes a
+    dispatch that the opener has not received. It runs on the thread that holds admission.
+    """
+
+    __slots__ = ("_opener", "_accept")
+
+    def __init__(self, opener, accept: Callable[[], None]):
+        self._opener = opener
+        self._accept = accept
+
+    def open(self, request, *, timeout):
+        self._accept()
+        return self._opener.open(request, timeout=timeout)
+
+
 def _direct_open(request, *, timeout, accept: Callable[[], None] | None = None):
-    if accept is not None:
-        # The transport owns the request from this point, before any HTTP I/O.
-        accept()
+    if accept is None:
+        return _open_http(request, timeout=timeout)
+    if getattr(_open_http, "handoff_at_opener", False):
+        # Keep admission until the opener below actually receives the request.
+        token = _accepting.set(accept)
+        try:
+            return _open_http(request, timeout=timeout)
+        finally:
+            _accepting.reset(token)
+    # A transport without the handoff protocol (a replaced or alternate client) can only
+    # be accepted on entry; nothing between here and its call can be revoked anyway.
+    accept()
     return _open_http(request, timeout=timeout)
 
 
@@ -170,7 +203,14 @@ def _open_http(request, *, timeout):
     proxy_url = network.coros_proxy_url() if request.full_url in _COROS_RESOURCES else None
     # 未配置代理时用空映射显式禁用环境代理；HTTPSHandler 保留证书和主机名校验。
     opener = network.build_proxy_opener(proxy_url, _RejectRedirect())
+    accept = _accepting.get()
+    if accept is not None:
+        opener = _AcceptingOpener(opener, accept)
     return opener.open(request, timeout=timeout)
+
+
+#: This transport reports the handoff at ``opener.open`` rather than on call entry.
+_open_http.handoff_at_opener = True
 
 
 # Consumed at the wire. The audit launcher and the checked product dispatcher
