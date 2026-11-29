@@ -17,6 +17,7 @@ import httpx
 
 from app.adapters.base import AdapterError
 from app.adapters.garmin_contract import READ_TOOLS, T10_READ_TOOLS
+from app.adapters.garmin_health import TOOL_PINS as HEALTH_TOOL_PINS
 from app.core.errors import ConflictError
 from app.core.logging import get_logger
 from app.core.process_guard import ProcessGuard
@@ -275,7 +276,7 @@ class GarminSidecar:
             env = self._env()
             env.update(GARMIN_MCP_TRANSPORT="streamable-http", GARMIN_MCP_HOST="127.0.0.1",
                        GARMIN_MCP_PORT=str(port), GARMIN_MCP_HTTP_TOKEN=token,
-                       GARMIN_ENABLED_TOOLS=",".join((*READ_TOOLS, *T10_READ_TOOLS)))
+                       GARMIN_ENABLED_TOOLS=",".join((*READ_TOOLS, *T10_READ_TOOLS, *HEALTH_TOOL_PINS)))
             try:
                 self._server = subprocess.Popen(
                     [str(self.runtime / _SERVER)], env=env, cwd=self.data,

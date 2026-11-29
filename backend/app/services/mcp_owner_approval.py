@@ -1,6 +1,7 @@
 """Explicit, one-shot consent for an individual vendor read in a desktop sync."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
@@ -97,11 +98,15 @@ class OwnerFlow:
         self.deadline = 0.0
         self.stop_code = None
         self.audit = None
+        self._sealed = False
+        self._request_in_flight = False
+        self._dispatched_reads = 0
 
     def snapshot(self) -> dict:
         with self.condition:
             challenge = self.challenge if self.state == "APPROVAL_REQUIRED" else None
-            return {"state": self.state, "challenge": challenge}
+            return {"state": self.state, "challenge": challenge,
+                    "request_in_flight": self._request_in_flight, "dispatched_reads": self._dispatched_reads}
 
     def decide(self, challenge_id: str, decision: str, binding: dict) -> None:
         with self.condition:
@@ -111,16 +116,22 @@ class OwnerFlow:
                     or set(binding) != {"provider", "tool", "schema_hash", "arguments_hash"}
                     or any(value != expected[key] for key, value in binding.items())):
                 raise ConflictError("这项读取确认已失效，请查看当前请求", code="MCP_APPROVAL_MISMATCH")
-            self.state = "APPROVED" if decision == "approve" else "CANCELLED"
+            self.state = "APPROVED" if decision == "approve" else "CANCELLING"
             if decision == "reject":
                 self.stop_code = "OWNER_APPROVAL_REJECTED"
             self.condition.notify_all()
 
-    def cancel(self):
+    def cancel(self) -> bool:
+        """Record the stop under the same lock that admits outgoing reads."""
         with self.condition:
-            self.stop_code = self.stop_code or "OWNER_APPROVAL_CANCELLED"
-            self.state = "CANCELLED"
+            if self.stop_code:
+                return True
+            if self._sealed:
+                return False
+            self.stop_code = "OWNER_APPROVAL_CANCELLED"
+            self.state = "CANCELLING"
             self.condition.notify_all()
+            return True
 
     def check(self):
         with self.condition:
@@ -129,8 +140,38 @@ class OwnerFlow:
 
     def finish(self, status: str):
         with self.condition:
+            if self._request_in_flight:
+                raise RuntimeError("MCP request still in flight at sync completion")
+            self._sealed = True
             self.state = {"succeeded": "SYNCED", "cancelled": "CANCELLED"}.get(status, "FAILED")
             self.challenge = None
+
+    def seal(self) -> str | None:
+        """Commit to final job processing and return any cancellation already accepted."""
+        with self.condition:
+            self._sealed = True
+            return self.stop_code
+
+    @property
+    def dispatched_reads(self) -> int:
+        with self.condition:
+            return self._dispatched_reads
+
+    @contextmanager
+    def dispatch(self):
+        """Admit one read to the transport or let cancellation win."""
+        with self.condition:
+            self.check()
+            if self._sealed or self._request_in_flight or self.state != "APPROVED":
+                raise AdapterError("此读取请求尚未得到负责人确认", code="OWNER_APPROVAL_REQUIRED")
+            self._request_in_flight = True
+            self._dispatched_reads += 1
+            self.state = "SYNCING"
+        try:
+            yield
+        finally:
+            with self.condition:
+                self._request_in_flight = False
 
     def request(self, proposed: ProposedRead) -> dict:
         if self.provider != proposed.provider or self.audit is None:
@@ -147,7 +188,7 @@ class OwnerFlow:
             self.condition.wait_for(lambda: self.state != "APPROVAL_REQUIRED", APPROVAL_TIMEOUT_S)
             if self.state == "APPROVAL_REQUIRED":
                 self.stop_code = "OWNER_APPROVAL_TIMEOUT"
-                self.state = "CANCELLED"
+                self.state = "CANCELLING"
             outcome = self.stop_code or "MCP_APPROVAL_APPROVED"
             self.challenge = None
         self.audit(outcome, binding)
@@ -157,9 +198,6 @@ class OwnerFlow:
     def consume(self, binding: dict):
         self.check()
         self.audit("MCP_APPROVAL_CONSUMED", binding)
-        with self.condition:
-            self.check()
-            self.state = "SYNCING"
 
 
 class OwnerFlows:

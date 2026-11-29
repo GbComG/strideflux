@@ -13,7 +13,7 @@ export default function SyncApprovalCard({ sourceId, flowId, sourceName }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [decided, setDecided] = useState('');
-  const [cancelled, setCancelled] = useState(false);
+  const [cancellationRequested, setCancellationRequested] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -34,8 +34,12 @@ export default function SyncApprovalCard({ sourceId, flowId, sourceName }: {
   }, [sourceId, flowId]);
 
   const challenge = snapshot?.challenge;
-  const current = challenge && challenge.id !== decided && !cancelled ? challenge : null;
-  const state = cancelled ? 'CANCELLED' : challenge && !current ? 'APPROVED' : snapshot?.state ?? 'CONNECTED';
+  const current = challenge && challenge.id !== decided && !cancellationRequested ? challenge : null;
+  const serverState = snapshot?.state;
+  const terminal = serverState === 'CANCELLED' || serverState === 'SYNCED' || serverState === 'FAILED';
+  const state = terminal ? serverState
+    : cancellationRequested ? 'CANCELLING'
+    : challenge && !current ? 'APPROVED' : serverState ?? 'CONNECTED';
 
   async function resolve(decision: 'approve' | 'reject' | 'cancel') {
     setBusy(true);
@@ -43,11 +47,11 @@ export default function SyncApprovalCard({ sourceId, flowId, sourceName }: {
     try {
       if (decision === 'cancel') {
         await cancelSyncApproval(sourceId, flowId);
-        setCancelled(true);
+        setCancellationRequested(true);
       } else if (current) {
         setSnapshot(await decideSyncApproval(sourceId, flowId, current, decision));
         setDecided(current.id);
-        if (decision === 'reject') setCancelled(true);
+        if (decision === 'reject') setCancellationRequested(true);
       }
     } catch (cause) {
       setError(ApiError.from(cause).message);
@@ -62,6 +66,11 @@ export default function SyncApprovalCard({ sourceId, flowId, sourceName }: {
         {t(('syncApproval.states.' + state) as MessageKey)}
       </StatusBadge></span>
     }>
+      {state === 'CANCELLING' && (
+        <p className="text-caption text-ink-secondary">
+          {t(snapshot?.request_in_flight ? 'syncApproval.waitingForDispatch' : 'syncApproval.stopping')}
+        </p>
+      )}
       {current && <>
         <p className="text-body font-semibold">{current.provider === 'garmin' ? 'Garmin' : 'COROS'} · {
           t(('syncApproval.data.' + current.category) as MessageKey)

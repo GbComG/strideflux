@@ -73,6 +73,7 @@ const sources: Pick<Messages, 'dataLayout' | 'sourceStatus' | 'syncSummary' | 's
     diagnostics: 'Advanced diagnostics',
     approvalTimedOut: 'Approval expired. Start sync again to review a new request.',
     approvalCancelled: 'Sync ended. Saved data is still available.',
+    dispatchedReads: 'Reads sent to the transport: {count}.',
     approvalMissing: 'This read requires approval. Start sync in the desktop app.',
     connectionLost: 'The data source disconnected. Check the connection and retry.',
     approvalInterrupted: 'The app restarted. Start sync again to approve the reads.',
@@ -111,6 +112,8 @@ const sources: Pick<Messages, 'dataLayout' | 'sourceStatus' | 'syncSummary' | 's
     approve: 'Approve this read',
     reject: 'Decline and end sync',
     cancel: 'Cancel sync',
+    stopping: 'Finishing cancellation.',
+    waitingForDispatch: 'A read has already reached the transport. Waiting for it to finish.',
     states: {
       CONNECTED: 'Preparing read',
       APPROVAL_REQUIRED: 'Awaiting approval',
@@ -118,6 +121,7 @@ const sources: Pick<Messages, 'dataLayout' | 'sourceStatus' | 'syncSummary' | 's
       SYNCING: 'Syncing',
       SYNCED: 'Synced',
       FAILED: 'Sync failed',
+      CANCELLING: 'Cancelling',
       CANCELLED: 'Cancelled',
     },
     data: {

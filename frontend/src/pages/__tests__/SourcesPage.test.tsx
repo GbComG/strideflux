@@ -4,6 +4,7 @@ import SourcesPage from '../SourcesPage';
 import { ToastProvider } from '../../components/Toast';
 import { ApiError, request } from '../../api/client';
 import {
+  cancelSyncApproval,
   decideSyncApproval,
   getCorosOAuthStatus,
   getSyncApproval,
@@ -104,7 +105,9 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(getSyncApproval).mockResolvedValue({ state: 'CONNECTED', challenge: null });
+  vi.mocked(getSyncApproval).mockResolvedValue({
+    state: 'CONNECTED', challenge: null, request_in_flight: false, dispatched_reads: 0,
+  });
   vi.mocked(request).mockResolvedValue({ state: 'not_bundled', bundled: false });
   listSourcesMock.mockResolvedValue({ items: [source], total: 1 });
   listSyncJobsMock.mockResolvedValue({ items: [succeededJob], total: 1 });
@@ -256,8 +259,12 @@ it('显示本次参数，点击后才把当前绑定提交给负责人确认接�
     arguments: { date: '2026-11-25', return_timeseries: true },
     schema: { type: 'object' }, purpose: 'health',
   } as const;
-  vi.mocked(getSyncApproval).mockResolvedValue({ state: 'APPROVAL_REQUIRED', challenge });
-  vi.mocked(decideSyncApproval).mockResolvedValue({ state: 'APPROVED', challenge: null });
+  vi.mocked(getSyncApproval).mockResolvedValue({
+    state: 'APPROVAL_REQUIRED', challenge, request_in_flight: false, dispatched_reads: 0,
+  });
+  vi.mocked(decideSyncApproval).mockResolvedValue({
+    state: 'APPROVED', challenge: null, request_in_flight: false, dispatched_reads: 0,
+  });
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: '健康同步' }));
   const approve = await screen.findByRole('button', { name: '批准本次读取' });
@@ -267,6 +274,31 @@ it('显示本次参数，点击后才把当前绑定提交给负责人确认接�
   fireEvent.click(approve);
   await waitFor(() => expect(decideSyncApproval).toHaveBeenCalledWith(1, expect.any(String), challenge, 'approve'));
   await act(async () => finish(succeededJob));
+});
+
+it('等待后端完成已派发的读取后才展示最终取消', async () => {
+  let finish!: (job: SyncJob) => void;
+  triggerSyncMock.mockReturnValueOnce(new Promise<SyncJob>((resolve) => { finish = resolve; }));
+  vi.mocked(getSyncApproval).mockResolvedValue({
+    state: 'SYNCING', challenge: null, request_in_flight: true, dispatched_reads: 1,
+  });
+  vi.mocked(cancelSyncApproval).mockResolvedValue(undefined);
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: '健康同步' }));
+  fireEvent.click(await screen.findByRole('button', { name: '取消同步' }));
+
+  expect(await screen.findByText('正在取消')).toBeVisible();
+  expect(screen.getByText(/读取已经交给连接服务/)).toBeVisible();
+  expect(screen.queryByText('已取消', { exact: true })).not.toBeInTheDocument();
+  expect(cancelSyncApproval).toHaveBeenCalledWith(1, expect.any(String));
+
+  vi.mocked(getSyncApproval).mockResolvedValue({
+    state: 'CANCELLED', challenge: null, request_in_flight: false, dispatched_reads: 1,
+  });
+  expect(await screen.findByText('已取消', { exact: true })).toBeVisible();
+  await act(async () => finish({ ...succeededJob, status: 'cancelled',
+    error_code: 'OWNER_APPROVAL_CANCELLED', mcp_dispatched_reads: 1 }));
+  expect(screen.getByText(/已派发 1 项读取/)).toBeVisible();
 });
 
 

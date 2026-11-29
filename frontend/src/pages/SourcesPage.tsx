@@ -74,9 +74,13 @@ function jobState(job: SyncJob): SourceSyncState {
   const healthIssues = Object.entries(job.health?.issues ?? {}).map(([tool, code]) => `${tool} ${code}`);
   const detail = [job.error_code, job.error_message, ...healthIssues].filter(Boolean).join(' · ')
     || translate('sourcesPage.unknownError');
+  const label = syncProblem(job.error_code);
+  const dispatched = job.mcp_dispatched_reads ?? 0;
   return {
     status: job.status === 'cancelled' ? 'cancelled' : 'failed',
-    label: syncProblem(job.error_code),
+    label: job.status === 'cancelled' && dispatched > 0
+      ? label + ' ' + translate('sourcesPage.dispatchedReads', { count: dispatched })
+      : label,
     diagnostic: detail,
   };
 }

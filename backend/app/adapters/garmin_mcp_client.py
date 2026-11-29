@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 from app.adapters import coros_mcp_client as transport
 from app.adapters.base import AdapterError
+from app.services.mcp_owner_approval import ApprovalStopped
 
 #: 本机既有部署的默认地址（历史环境记录）。实际端口须与运行的 MCP 服务一致，
 #: 因此该值只作为默认值，生产一律来自数据源配置。
@@ -82,7 +83,6 @@ def t10_raw_post(
 ) -> tuple[int, bytes, Mapping[str, str]]:
     """Garmin 回环 POST：JSON 读完整响应，SSE 读首个 data 事件。"""
     transport._require_garmin_loopback(url)
-    transport._require_owner_approval(payload, url)
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
@@ -98,7 +98,7 @@ def t10_raw_post(
         method="POST", headers=headers,
     )
     try:
-        with transport._direct_open(request, timeout=timeout) as response:
+        with transport._open_mcp_post(payload, request, timeout=timeout) as response:
             if response.geturl() != url:
                 raise AdapterError("Unexpected Garmin MCP endpoint", code="MCP_ENDPOINT_MISMATCH")
             return (
@@ -110,7 +110,7 @@ def t10_raw_post(
         # HTTPError 是文件类对象，必须关闭，否则连接与响应对象泄漏。
         with exc:
             return exc.code, exc.read(), exc.headers or {}
-    except AdapterError:
+    except (AdapterError, ApprovalStopped):
         raise
     except Exception as exc:  # noqa: BLE001 - 传输层统一收敛
         raise AdapterError(f"Garmin MCP 传输失败：{type(exc).__name__}",

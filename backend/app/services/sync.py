@@ -194,7 +194,7 @@ class SyncService:
             sync_repo.mark_job_running(user_id, db, job)
             job.checkpoint = {"heartbeat_at": _iso(_utcnow()), "phase": "started", "scope": request.scope}
             if flow:
-                job.checkpoint = {**job.checkpoint, "mcp_desktop_run": DESKTOP_RUN}
+                job.checkpoint = {**job.checkpoint, "mcp_desktop_run": DESKTOP_RUN, "mcp_dispatched_reads": 0}
             db.commit()
         except IntegrityError as exc:
             db.rollback()
@@ -216,6 +216,7 @@ class SyncService:
         if flow:
             def audit(code, binding):
                 phase = "approval_required" if code == "MCP_APPROVAL_REQUESTED" else code.lower()
+                job.checkpoint = {**(job.checkpoint or {}), "mcp_dispatched_reads": flow.dispatched_reads}
                 sync_repo.add_sync_event(user_id, db, sync_job_id=job.id, event_type="mcp_approval",
                                         message=code, code=code, payload=binding)
                 self._heartbeat(db, job, phase=phase)
@@ -226,6 +227,8 @@ class SyncService:
             connection_guard = get_coros_oauth_service().connection_update() if is_coros else nullcontext()
             # A reauthorization must not replace credentials while this sync is using them.
             with connection_guard:
+                if flow:
+                    flow.check()
                 if is_coros:
                     db.refresh(data_source, attribute_names=["status", "is_enabled"])
                     if data_source.status != "connected" or not data_source.is_enabled:
@@ -243,9 +246,13 @@ class SyncService:
                     )
                     stats["training"] = training
                     outcome.training_metrics = training
+                    if flow and (stop := flow.seal()):
+                        raise ApprovalStopped(stop)
                     self._finish(user_id, db, job, stats, outcome)
         except ApprovalStopped as exc:
             db.rollback()
+            if flow:
+                flow.seal()
             self._mark_failed(user_id, db, job, exc.code, str(exc), level="warning", status="cancelled")
             outcome.status = "cancelled"
             outcome.error_code = exc.code
@@ -266,11 +273,13 @@ class SyncService:
             raise
         except AdapterError as exc:
             db.rollback()
-            self._mark_failed(user_id, db, job, exc.code, str(exc)[:512], level="error")
-            outcome.status = "failed"
-            outcome.error_code = exc.code
-            outcome.error_message = str(exc)
-            if request.scope == "activities":
+            stop = flow.seal() if flow else None
+            outcome.status = "cancelled" if stop else "failed"
+            outcome.error_code = stop or exc.code
+            outcome.error_message = str(ApprovalStopped(stop)) if stop else str(exc)
+            self._mark_failed(user_id, db, job, outcome.error_code, outcome.error_message,
+                              level="warning" if stop else "error", status=outcome.status)
+            if request.scope == "activities" and not stop:
                 outcome.training_metrics = self._skip_training_after_activity_failure(
                     user_id, db, job, events, event_budget
                 )
@@ -437,6 +446,8 @@ class SyncService:
                  records: list[NormalizedRecord], stats: dict,
                  events: list[dict], budget: dict) -> None:
         for start in range(0, len(records), BATCH_SIZE):
+            if flow := active_flow.get():
+                flow.check()
             chunk = records[start:start + BATCH_SIZE]
             for record in chunk:
                 try:
@@ -494,8 +505,8 @@ class SyncService:
             since = requested_day
         self._heartbeat(db, job, phase="health")
         fetched = fetch(since, until, latest=request.since is None and request.until is None)
-        if flow := active_flow.get():
-            flow.check()
+        if (flow := active_flow.get()) and (stop := flow.seal()):
+            raise ApprovalStopped(stop)
         counts = vendor_health.persist_health(user_id, db, data_source.source_type, data_source.id, fetched)
         job.checkpoint = {
             **(job.checkpoint or {}),
@@ -696,8 +707,10 @@ class SyncService:
                                         error_code=str(code)[:64], error_message=message[:512])
             self._event(user_id, db, job.id, "error", f"{code}: {message}", level=level, code=str(code)[:64])
             db.commit()
-        except Exception:  # noqa: BLE001 - 收尾失败不得掩盖原始异常
+        except Exception:  # noqa: BLE001 - 普通失败收尾不得掩盖原始异常
             db.rollback()
+            if status == "cancelled":
+                raise
 
     def _collect(self, outcome: SyncOutcome, job: SyncJob) -> None:
         outcome.fetched = job.fetched

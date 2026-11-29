@@ -23,7 +23,7 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
@@ -32,7 +32,7 @@ from urllib.parse import urlsplit
 from app.adapters.base import AdapterError
 from app.core import network
 from app.core.coros_region import CorosRegion, DEFAULT_COROS_REGION
-from app.services.mcp_owner_approval import ProposedRead, active_flow
+from app.services.mcp_owner_approval import ApprovalStopped, ProposedRead, active_flow
 
 #: COROS CN MCP 端点（与 Spike 实测目标一致；US/Global 未接入）。
 DEFAULT_MCP_URL = DEFAULT_COROS_REGION.resource
@@ -195,15 +195,29 @@ def _require_owner_approval(payload: dict, endpoint: str) -> None:
     _owner_request.set(None)
 
 
+@contextmanager
+def _open_mcp_post(payload: dict, request, *, timeout: int):
+    _require_owner_approval(payload, request.full_url)
+    flow = active_flow.get()
+    if flow is not None:
+        flow.check()
+    dispatch = flow.dispatch() if flow is not None and payload.get("method") == "tools/call" else nullcontext()
+    with dispatch:
+        with _direct_open(request, timeout=timeout) as response:
+            yield response
+
+
 def _dispatch_owner_read(provider, endpoint, name, arguments, discover, invoke):
     flow = active_flow.get()
     if flow is None:
         return invoke()
+    flow.check()
     descriptor = discover()
     proposed = ProposedRead.from_tool(provider, endpoint, descriptor, arguments)
     if proposed.tool != name:
         raise AdapterError("MCP 工具名称已变更", code="MCP_APPROVAL_MISMATCH")
     approved = flow.request(proposed)
+    before = flow.dispatched_reads
     try:
         # Discover again on the actual calling session after the owner's wait.
         if ProposedRead.from_tool(provider, endpoint, discover(), arguments) != proposed:
@@ -213,10 +227,14 @@ def _dispatch_owner_read(provider, endpoint, name, arguments, discover, invoke):
         with _owner_approved_call(endpoint, params):
             result = invoke()
     except Exception as exc:
-        flow.audit("MCP_APPROVAL_CALL_FAILED", {**approved, "reason": getattr(exc, "code", "INTERNAL_ERROR")})
+        flow.audit("MCP_APPROVAL_CALL_FAILED", {
+            **approved, "reason": getattr(exc, "code", "INTERNAL_ERROR"),
+            "dispatched": flow.dispatched_reads > before,
+        })
         raise
     meta = result[1]
     flow.audit("MCP_APPROVAL_CALL_FINISHED", {**approved, "http_status": meta.status,
+                                             "dispatched": flow.dispatched_reads > before,
                                              "response_sha256": meta.raw_sha256})
     return result
 
@@ -230,7 +248,6 @@ def _wire_post(
     timeout: int = _DEFAULT_TIMEOUT_S,
 ) -> tuple[int, bytes, Mapping[str, str]]:
     """执行一次 HTTP POST，返回原始字节（解码在调用方的 mcp_post 里做）。"""
-    _require_owner_approval(payload, url)
     proxy_url = network.coros_proxy_url() if url in _COROS_RESOURCES else None
     headers = {
         "Content-Type": "application/json",
@@ -244,7 +261,7 @@ def _wire_post(
     request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
                                      method="POST", headers=headers)
     try:
-        with _direct_open(request, timeout=timeout) as response:
+        with _open_mcp_post(payload, request, timeout=timeout) as response:
             if response.geturl() != url:
                 raise AdapterError("Unexpected MCP endpoint", code="MCP_ENDPOINT_MISMATCH")
             return response.status, response.read(), response.headers
@@ -257,7 +274,7 @@ def _wire_post(
                     retryable=False,
                 ) from None
             return exc.code, exc.read(), exc.headers or {}
-    except AdapterError:
+    except (AdapterError, ApprovalStopped):
         raise
     except Exception as exc:  # noqa: BLE001 - 传输层统一收敛
         if proxy_url:

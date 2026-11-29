@@ -35,6 +35,7 @@ export interface SyncJob {
   trigger_type: string;
   status: string;
   approval_required?: boolean;
+  mcp_dispatched_reads?: number | null;
   fetched: number;
   created: number;
   updated: number;
@@ -179,8 +180,10 @@ export interface SyncApproval {
 }
 
 export interface SyncApprovalState {
-  state: 'CONNECTED' | 'APPROVAL_REQUIRED' | 'APPROVED' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'CANCELLED';
+  state: 'CONNECTED' | 'APPROVAL_REQUIRED' | 'APPROVED' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'CANCELLING' | 'CANCELLED';
   challenge: SyncApproval | null;
+  request_in_flight: boolean;
+  dispatched_reads: number;
 }
 
 function approvalPath(sourceId: number, flowId: string) {

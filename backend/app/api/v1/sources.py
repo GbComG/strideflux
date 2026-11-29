@@ -101,7 +101,9 @@ async def decide_sync_approval(source_id: int, flow_id: UUID, request: Request, 
 @router.delete("/sources/{source_id}/sync-approvals/{flow_id}", status_code=204,
                summary="取消当前读取确认")
 async def cancel_sync_approval(source_id: int, flow_id: UUID, request: Request, user: CurrentUser):
-    _desktop_owner_flows(request).get(flow_id.hex, user.user_id, source_id).cancel()
+    flow = _desktop_owner_flows(request).get(flow_id.hex, user.user_id, source_id)
+    if not flow.cancel():
+        raise ConflictError("同步已进入收尾阶段", code="MCP_SYNC_ALREADY_FINISHING")
 
 
 class CorosOAuthSourceIn(BaseModel):
@@ -201,6 +203,7 @@ def _job_out(job) -> dict:
         "health": checkpoint.get("health"),
         "scope": checkpoint.get("scope", "activities"),
         "approval_required": job.status == "running" and checkpoint.get("phase") == "approval_required",
+        "mcp_dispatched_reads": checkpoint.get("mcp_dispatched_reads"),
     }
 
 

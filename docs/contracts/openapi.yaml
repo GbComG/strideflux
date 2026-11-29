@@ -543,9 +543,10 @@ paths:
       tags: [sources]
       summary: 取消当前确认和剩余读取
       responses:
-        '204': { description: 已请求取消 }
+        '204': { description: 已受理取消。通过流程状态或同步任务确认最终结果 }
         '403': { description: 需要桌面会话和同源请求 }
         '404': { description: 确认不存在或已结束 }
+        '409': { description: 任务已进入收尾阶段，未接受新的取消请求 }
 
   /sources/{id}/sync-jobs:
     get:
@@ -3851,9 +3852,11 @@ components:
 
     SyncApprovalState:
       type: object
-      required: [state, challenge]
+      required: [state, challenge, request_in_flight, dispatched_reads]
       properties:
-        state: { type: string, enum: [CONNECTED, APPROVAL_REQUIRED, APPROVED, SYNCING, SYNCED, FAILED, CANCELLED] }
+        state: { type: string, enum: [CONNECTED, APPROVAL_REQUIRED, APPROVED, SYNCING, SYNCED, FAILED, CANCELLING, CANCELLED] }
+        request_in_flight: { type: boolean, description: 是否已有业务读取由传输层处理 }
+        dispatched_reads: { type: integer, minimum: 0, description: 已交给传输层的业务读取次数 }
         challenge:
           type: object
           nullable: true
@@ -3878,6 +3881,7 @@ components:
         trigger_type: { type: string, enum: [manual, agent, scheduled, manual_import] }
         status: { type: string, enum: [pending, running, succeeded, partial, failed, cancelled] }
         approval_required: { type: boolean, description: 正在等待负责人确认当前读取 }
+        mcp_dispatched_reads: { type: integer, nullable: true, minimum: 0, description: 已交给传输层的业务读取次数 }
         fetched: { type: integer }
         created: { type: integer }
         updated: { type: integer }

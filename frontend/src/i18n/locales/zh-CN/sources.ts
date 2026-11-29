@@ -72,6 +72,7 @@ const sources = {
     diagnostics: '高级诊断',
     approvalTimedOut: '读取确认已超时，请重新发起同步。',
     approvalCancelled: '已结束同步。已保存的数据仍可查看。',
+    dispatchedReads: '已派发 {count} 项读取。',
     approvalMissing: '此读取需要负责人确认。请在桌面应用发起同步。',
     connectionLost: '数据源连接已中断，请检查连接后重试。',
     approvalInterrupted: '应用已重启，请重新发起同步并确认读取。',
@@ -110,6 +111,8 @@ const sources = {
     approve: '批准本次读取',
     reject: '拒绝并结束同步',
     cancel: '取消同步',
+    stopping: '正在结束同步。',
+    waitingForDispatch: '读取已经交给连接服务，正在等待该请求结束。',
     states: {
       CONNECTED: '正在准备读取',
       APPROVAL_REQUIRED: '等待确认',
@@ -117,6 +120,7 @@ const sources = {
       SYNCING: '正在同步',
       SYNCED: '已同步',
       FAILED: '同步失败',
+      CANCELLING: '正在取消',
       CANCELLED: '已取消',
     },
     data: {
