@@ -14,14 +14,27 @@ from time import sleep
 
 import pytest
 
+from fastapi.testclient import TestClient
+
 from app.adapters import coros_mcp_client as transport
+from app.desktop import local_application
+from app.services import sync as sync_service
 from app.services.mcp_owner_approval import (
     ApprovalStopped,
     OwnerFlow,
     ProposedRead,
     canonical,
 )
-from tests.test_mcp_owner_approval import BINDING, decision, harness, pending, rows, start
+from tests.test_mcp_owner_approval import (
+    BINDING,
+    ORIGIN,
+    WINDOW,
+    decision,
+    harness,
+    pending,
+    rows,
+    start,
+)
 
 
 DESCRIPTOR_SCHEMA = canonical({"type": "object", "properties": {}})
@@ -341,4 +354,49 @@ def test_cancelled_job_does_not_dispatch_after_the_final_state(harness, db, fini
     assert snapshot_route.status_code == 404
     sleep(.3)
     assert model["calls"] == [] and finished[-1]["state"] == "CANCELLED"
+    assert rows(db) == 0
+
+def test_restart_cannot_steal_a_source_whose_cancelled_read_is_still_on_the_wire(
+        harness, db, monkeypatch, finished, tmp_path):
+    """A desktop restart must not recover a source while its cancelled read is still live."""
+    client, route, model = harness
+    entered, release = Event(), Event()
+    reply = transport._direct_open
+
+    def crossing(request, *, timeout):
+        payload = json.loads(request.data)
+        response = reply(request, timeout=timeout)
+        if payload["method"] == "tools/call":
+            entered.set()
+            assert release.wait(10)
+        return response
+
+    monkeypatch.setattr(transport, "_direct_open", crossing)
+    with ThreadPoolExecutor(1) as pool:
+        flow_route, work = start(client, route, pool)
+        challenge = pending(client, flow_route)
+        assert decision(client, flow_route, challenge).status_code == 200
+        assert entered.wait(8)
+        assert client.delete(flow_route).status_code == 204
+        view = client.get(flow_route).json()
+        assert (view["state"], view["request_in_flight"], view["dispatched_reads"]) == ("CANCELLING", True, 1)
+        monkeypatch.setattr(sync_service, "DESKTOP_RUN", "test-restarted-process")
+        app, bootstrap = local_application(tmp_path / "dist", 8765, "test-restarted-session")
+        try:
+            with TestClient(app, base_url=ORIGIN) as second:
+                assert second.get(bootstrap, follow_redirects=False).status_code == 303
+                second.headers["Origin"] = ORIGIN
+                assert second.post(route + "/sync", json=WINDOW).status_code == 409
+                assert len(model["calls"]) == 1
+                release.set()
+                job = work.result(12).json()
+                after = second.post(route + "/sync", json=WINDOW)
+                assert after.status_code in (200, 202)
+                assert after.json()["error_code"] == "OWNER_APPROVAL_REQUIRED"
+                assert second.get(flow_route).status_code == 404
+        finally:
+            release.set()
+
+    assert (job["status"], job["mcp_dispatched_reads"], len(model["calls"])) == ("cancelled", 1, 1)
+    assert finished[-1]["state"] == "CANCELLED" and finished[-1]["dispatched_reads"] == 1
     assert rows(db) == 0
