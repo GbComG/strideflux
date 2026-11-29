@@ -16,7 +16,6 @@ COROS 公开接口保持其固定端点和工具策略。
 from __future__ import annotations
 
 import json
-import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -98,18 +97,20 @@ def t10_raw_post(
         method="POST", headers=headers,
     )
     try:
-        with transport._open_mcp_post(payload, request, timeout=timeout) as response:
-            if response.geturl() != url:
-                raise AdapterError("Unexpected Garmin MCP endpoint", code="MCP_ENDPOINT_MISMATCH")
-            return (
-                response.status,
-                _read_response(response, response.headers.get("Content-Type") or "", complete_event=complete_event),
-                response.headers,
-            )
-    except urllib.error.HTTPError as exc:
-        # HTTPError 是文件类对象，必须关闭，否则连接与响应对象泄漏。
-        with exc:
-            return exc.code, exc.read(), exc.headers or {}
+        with transport._open_mcp_post(payload, request, timeout=timeout) as (response, error):
+            if error is not None:
+                # HTTPError is a file-like response: read and close it inside the lease.
+                with error:
+                    return error.code, error.read(), error.headers or {}
+            with response:
+                if response.geturl() != url:
+                    raise AdapterError("Unexpected Garmin MCP endpoint", code="MCP_ENDPOINT_MISMATCH")
+                return (
+                    response.status,
+                    _read_response(response, response.headers.get("Content-Type") or "",
+                                   complete_event=complete_event),
+                    response.headers,
+                )
     except (AdapterError, ApprovalStopped):
         raise
     except Exception as exc:  # noqa: BLE001 - 传输层统一收敛

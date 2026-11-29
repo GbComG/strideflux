@@ -195,31 +195,31 @@ def _require_owner_approval(payload: dict, endpoint: str) -> None:
     _owner_request.set(None)
 
 
+def _open_wire(request, *, timeout: int):
+    """Return ``(response, error)``. An HTTPError is a received response, not a failure."""
+    try:
+        return _direct_open(request, timeout=timeout), None
+    except urllib.error.HTTPError as exc:
+        return None, exc
+
+
 @contextmanager
 def _open_mcp_post(payload: dict, request, *, timeout: int):
+    """Keep the read lifecycle open across the entry, the body read and the close.
+
+    Yields ``(response, error)``; callers must consume and close the handle inside the
+    block, so ``request_in_flight`` stays true until the response body has been read and
+    released, including when the server answered with an error status.
+    """
     _require_owner_approval(payload, request.full_url)
     flow = active_flow.get()
     if flow is not None:
         flow.check()
     if flow is None or payload.get("method") != "tools/call":
-        with _direct_open(request, timeout=timeout) as response:
-            yield response
+        yield _open_wire(request, timeout=timeout)
         return
-
-    def enter():
-        # HTTPError means the server answered: the request did reach the transport.
-        # Any other exception means it was never accepted, so it is not counted.
-        try:
-            return _direct_open(request, timeout=timeout), None
-        except urllib.error.HTTPError as exc:
-            return None, exc
-
     with flow.dispatch():
-        response, error = flow.enter_transport(enter)
-        if error is not None:
-            raise error
-        with response:
-            yield response
+        yield flow.enter_transport(lambda: _open_wire(request, timeout=timeout))
 
 
 def _dispatch_owner_read(provider, endpoint, name, arguments, discover, invoke):
@@ -276,19 +276,20 @@ def _wire_post(
     request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
                                      method="POST", headers=headers)
     try:
-        with _open_mcp_post(payload, request, timeout=timeout) as response:
-            if response.geturl() != url:
-                raise AdapterError("Unexpected MCP endpoint", code="MCP_ENDPOINT_MISMATCH")
-            return response.status, response.read(), response.headers
-    except urllib.error.HTTPError as exc:
-        with exc:
-            if proxy_url and exc.code == 407:
-                raise AdapterError(
-                    f"COROS 代理认证失败：{network.proxy_display(proxy_url)}",
-                    code="COROS_PROXY_UNAVAILABLE",
-                    retryable=False,
-                ) from None
-            return exc.code, exc.read(), exc.headers or {}
+        with _open_mcp_post(payload, request, timeout=timeout) as (response, error):
+            if error is not None:
+                with error:
+                    if proxy_url and error.code == 407:
+                        raise AdapterError(
+                            f"COROS 代理认证失败：{network.proxy_display(proxy_url)}",
+                            code="COROS_PROXY_UNAVAILABLE",
+                            retryable=False,
+                        ) from None
+                    return error.code, error.read(), error.headers or {}
+            with response:
+                if response.geturl() != url:
+                    raise AdapterError("Unexpected MCP endpoint", code="MCP_ENDPOINT_MISMATCH")
+                return response.status, response.read(), response.headers
     except (AdapterError, ApprovalStopped):
         raise
     except Exception as exc:  # noqa: BLE001 - 传输层统一收敛
