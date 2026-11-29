@@ -158,6 +158,10 @@ def test_dispatch_and_cancel_race_linearizes(harness, db, monkeypatch, terminal)
         assert entered.wait(7)
         reply = executor.submit(competing_cancel, route)
         assert reply.result(8).status_code == 204
+        # The acknowledgement may only claim what the mock transport already received.
+        observed = client.get(route)
+        if observed.status_code == 200:
+            assert observed.json()["dispatched_reads"] == len(model["calls"])
         job = work.result(timeout=12).json()
         assert job["mcp_dispatched_reads"] in (0, 1)
         result(work, db, model, terminal, job["mcp_dispatched_reads"])

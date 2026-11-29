@@ -23,7 +23,7 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
@@ -201,9 +201,24 @@ def _open_mcp_post(payload: dict, request, *, timeout: int):
     flow = active_flow.get()
     if flow is not None:
         flow.check()
-    dispatch = flow.dispatch() if flow is not None and payload.get("method") == "tools/call" else nullcontext()
-    with dispatch:
+    if flow is None or payload.get("method") != "tools/call":
         with _direct_open(request, timeout=timeout) as response:
+            yield response
+        return
+
+    def enter():
+        # HTTPError means the server answered: the request did reach the transport.
+        # Any other exception means it was never accepted, so it is not counted.
+        try:
+            return _direct_open(request, timeout=timeout), None
+        except urllib.error.HTTPError as exc:
+            return None, exc
+
+    with flow.dispatch():
+        response, error = flow.enter_transport(enter)
+        if error is not None:
+            raise error
+        with response:
             yield response
 
 
