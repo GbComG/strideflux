@@ -1,4 +1,4 @@
-# 长风赴遥 · StrideFlux
+# 长风赴遥 · StrideFlux（请勿下载，重大bug未及时修复）
 
 开放式运动数据与智能分析平台  
 Open Sports Data & Intelligence Platform
