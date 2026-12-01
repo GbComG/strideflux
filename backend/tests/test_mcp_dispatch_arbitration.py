@@ -302,7 +302,13 @@ def test_cancel_between_tools_stops_every_later_tool(harness, db, finished, comp
         assert next_tool["tool"] == model["tools"][completed]
         view = cancel(client, flow_route)
         assert view["dispatched_reads"] == completed
-        assert decision(client, flow_route, next_tool).status_code == 409
+        # 取消后，下一个工具的确认**必须**被拒绝，但具体状态码取决于时序：
+        #   * 409 = 流程还活着，确认被判为失效（MCP_APPROVAL_MISMATCH）
+        #   * 404 = worker 已收尾、流程从注册表释放（"同步确认请求已结束或不存在"）
+        # 两者都是"拒绝"，都不是 200。原先只钉 409 等于让用例依赖调度顺序：
+        # 本地 race 赢了就 409，CI 上 race 输了就 404 变红（2026-12-01 v1.5.1 CI 事故）。
+        decide_status = decision(client, flow_route, next_tool).status_code
+        assert decide_status in (409, 404), f"取消后仍受理了确认：HTTP {decide_status}"
         job = work.result(30).json()
 
     assert (job["status"], job["mcp_dispatched_reads"]) == ("cancelled", completed)
