@@ -105,7 +105,8 @@ class RecoveryGateway:
             # The next tool uses the actual cutoff returned by the first call.
             return _call("training_context", {"range": "30d", "as_of": health["range_end_local"]})
 
-        assert tools is None
+        # 工具预算放宽后，模型可以在拿到两份结果后的任意一轮给出最终回答；
+        # 这里不再假设“只有收口轮才允许总结”。
         self.final_calls += 1
         training = self.results["training_context"]
         assert health["focus_date"] == training["focus_date"]
@@ -291,6 +292,26 @@ def test_summary_only_and_stream_owner_scope(db, seeded_user, second_user):
     assert second.data["items"][0]["value"] == 174 and second.data["next_after_index"] is None
     denied = registry.execute("activity_stream", UserContext(second_user.id), activity_id=row.id, stream_type="cadence")
     assert not denied.ok and denied.error_code == "NOT_FOUND"
+
+    # 摘要模式：一次调用拿到全部采样流的聚合（此前每种流要单独调一次）
+    db.add_all([ActivityStream(activity_id=row.id, stream_type="hr", sample_index=i, value=150 + i)
+                for i in range(3)])
+    db.commit()
+    summary_mode = registry.execute("activity_stream", user, activity_id=row.id, mode="summary")
+    assert summary_mode.ok
+    streams = {item["stream_type"]: item for item in summary_mode.data["streams"]}
+    assert set(streams) == {"cadence", "hr"}
+    assert streams["cadence"]["samples"] == 2 and streams["cadence"]["min"] == 173.0
+    assert streams["hr"]["samples"] == 3 and streams["hr"]["max"] == 152.0
+    assert summary_mode.data["mode"] == "summary"
+    # 过滤单一流
+    only_hr = registry.execute("activity_stream", user, activity_id=row.id, mode="summary",
+                               stream_type="hr")
+    assert [item["stream_type"] for item in only_hr.data["streams"]] == ["hr"]
+    # 别人的活动：摘要模式也必须拒绝
+    denied_summary = registry.execute("activity_stream", UserContext(second_user.id),
+                                      activity_id=row.id, mode="summary")
+    assert not denied_summary.ok and denied_summary.error_code == "NOT_FOUND"
 
 
 def test_connection_and_user_confirmed_sync_failure_then_retry(client, db, seeded_user, model, monkeypatch):

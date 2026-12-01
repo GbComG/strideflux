@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
@@ -29,10 +30,21 @@ from dataclasses import dataclass
 from datetime import date
 from urllib.parse import urlsplit
 
+from app.adapters import coros_retry as retry
 from app.adapters.base import AdapterError
 from app.core import network
 from app.core.coros_region import CorosRegion, DEFAULT_COROS_REGION
 from app.services.mcp_owner_approval import ApprovalStopped, ProposedRead, active_flow
+
+logger = logging.getLogger("runnerdata.coros_transport")
+
+#: 最近一次传输实际尝试了几次（1 = 无重试）。供同步作业记录"重试了几次"。
+_transport_attempts: ContextVar[int] = ContextVar("coros_transport_attempts", default=0)
+
+
+def last_transport_attempts() -> int:
+    return _transport_attempts.get()
+
 
 #: COROS CN MCP 端点（与 Spike 实测目标一致；US/Global 未接入）。
 DEFAULT_MCP_URL = DEFAULT_COROS_REGION.resource
@@ -43,6 +55,13 @@ PROTOCOL_VERSION = "2025-06-18"
 
 _DEFAULT_TIMEOUT_S = 60
 _RUNNERDATA_META_PREFIX = "_runnerdata_"
+
+#: FIT 配额拒绝的措辞（厂商原话实测："You have reached the daily limit of 50 activity FIT files."）。
+#: 只用于分类，不当作额度声明：额度数字取自厂商文本本身。
+FIT_QUOTA_WORDS = (
+    "daily limit", "quota", "rate limit", "too many", "try again later",
+    "上限", "配额", "限流", "次数已用完",
+)
 
 # Full and normalized pins from the verified COROS CN health inventory.
 _HEALTH_PINS = {
@@ -324,33 +343,53 @@ def _wire_post(
         headers["Mcp-Session-Id"] = session_id
     request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
                                      method="POST", headers=headers)
-    try:
-        with _open_mcp_post(payload, request, timeout=timeout) as (response, error):
-            if error is not None:
-                with error:
-                    if proxy_url and error.code == 407:
-                        raise AdapterError(
-                            f"COROS 代理认证失败：{network.proxy_display(proxy_url)}",
-                            code="COROS_PROXY_UNAVAILABLE",
-                            retryable=False,
-                        ) from None
-                    return error.code, error.read(), error.headers or {}
-            with response:
-                if response.geturl() != url:
-                    raise AdapterError("Unexpected MCP endpoint", code="MCP_ENDPOINT_MISMATCH")
-                return response.status, response.read(), response.headers
-    except (AdapterError, ApprovalStopped):
-        raise
-    except Exception as exc:  # noqa: BLE001 - 传输层统一收敛
-        if proxy_url:
-            raise AdapterError(
-                f"COROS 代理不可用：{network.proxy_display(proxy_url)}"
-                f"（{network.network_error_name(exc)}）",
-                code="COROS_PROXY_UNAVAILABLE",
-                retryable=True,
-            ) from None
-        raise AdapterError(f"COROS MCP 传输失败：{type(exc).__name__}",
-                           code="TRANSPORT_ERROR", retryable=True) from None
+
+    def attempt() -> tuple[int, bytes, Mapping[str, str]]:
+        try:
+            with _open_mcp_post(payload, request, timeout=timeout) as (response, error):
+                if error is not None:
+                    with error:
+                        if proxy_url and error.code == 407:
+                            raise AdapterError(
+                                f"COROS 代理认证失败：{network.proxy_display(proxy_url)}",
+                                code="COROS_PROXY_UNAVAILABLE",
+                                retryable=False,
+                            ) from None
+                        return error.code, error.read(), error.headers or {}
+                with response:
+                    if response.geturl() != url:
+                        raise AdapterError("Unexpected MCP endpoint", code="MCP_ENDPOINT_MISMATCH")
+                    return response.status, response.read(), response.headers
+        except (AdapterError, ApprovalStopped):
+            raise
+        except Exception as exc:  # noqa: BLE001 - 传输层统一收敛
+            if proxy_url:
+                raise AdapterError(
+                    f"COROS 代理不可用：{network.proxy_display(proxy_url)}"
+                    f"（{network.network_error_name(exc)}）",
+                    code="COROS_PROXY_UNAVAILABLE",
+                    retryable=True,
+                ) from None
+            raise AdapterError(f"COROS MCP 传输失败：{type(exc).__name__}",
+                               code="TRANSPORT_ERROR", retryable=True) from None
+
+    def decision(exc: BaseException) -> retry.RetryDecision:
+        if isinstance(exc, AdapterError):
+            return retry.error_decision(exc.code, bool(getattr(exc, "retryable", False)))
+        return retry.RetryDecision(False, "")
+
+    def note(used: int, reason: str, delay: float) -> None:
+        # 只记录"重试了几次、为什么"，不记录 URL 查询串或任何正文。
+        logger.info("coros_transport_retry", extra={"extra_fields": {
+            "attempt": used, "reason": reason, "delay_s": round(delay, 3)}})
+        _transport_attempts.set(used + 1)
+
+    status, raw, response_headers, used = retry.run_with_retry(
+        attempt,
+        attempts=retry.ATTEMPT_CAP if retry.retry_allowed() else 1,
+        on_retry=note, is_retryable_error=decision)
+    _transport_attempts.set(used)
+    return status, raw, response_headers
 
 
 def _fixed_coros_post(payload: dict, token: str | None, session_id: str | None, *, timeout=_DEFAULT_TIMEOUT_S):
@@ -568,6 +607,78 @@ def call_activity_tool(token: str, tool: str, refs: list[tuple[str, int]], *,
         yield invoke({"labelId": label, "sportType": sport})
 
 
+def _fit_error_text(result: Any) -> str:
+    """取出 FIT 工具的拒绝原因文本（厂商会把人话放在 content[0].text 里）。"""
+    if not isinstance(result, dict):
+        return ""
+    content = result.get("content")
+    if not isinstance(content, list):
+        return ""
+    for entry in content:
+        if isinstance(entry, dict) and entry.get("type") == "text":
+            value = entry.get("text")
+            if isinstance(value, str) and value.strip():
+                return " ".join(value.split())[:300]
+    return ""
+
+
+def call_activity_fit_file(token: str, label_id: str, sport_type: int, *,
+                           production: bool = True) -> tuple[bytes, HttpMeta]:
+    """下载一次活动的 FIT 二进制。
+
+    响应形状与 detail/lap 不同（实测 2026-12-01）：
+    ``content = [ {type:text, 提示自行解析}, {type:resource, resource.blob:<base64>} ]``。
+    这里严格校验：必须正好两条、第二条是 octet-stream 资源、blob 可 base64 解码且非空。
+
+    配额拒绝（实测 2026-12-01）：HTTP 200 + ``isError:true``，
+    ``content=[{type:text,text:"You have reached the daily limit of 50 activity FIT files..."}]``。
+    厂商原话必须原样上抛，否则调用方无法区分"配额用尽"和"这条活动没有 FIT"，
+    会继续按条重刷，把剩余活动全部记成失败并继续消耗请求。
+    """
+    import base64
+
+    from app.adapters import coros_contract as contract
+
+    if type(label_id) is not str or not label_id.strip() or type(sport_type) is not int:
+        raise AdapterError("Invalid COROS activity identifiers", code="COROS_TOOL_ARGUMENTS_INVALID")
+    invoke = _open_readonly_tool(token, contract.FIT_TOOL, production=production)
+    body, meta = invoke({"labelId": label_id, "sportType": sport_type})
+    if meta.status != 200:
+        raise AdapterError(f"COROS FIT download failed (HTTP {meta.status})",
+                           code=f"COROS_FIT_HTTP_{meta.status}", retryable=meta.status >= 500)
+    result = body.get("result") if isinstance(body, dict) else None
+    if not isinstance(result, dict) or result.get("isError") is not False:
+        detail = _fit_error_text(result)
+        if detail and any(word in detail.lower() for word in FIT_QUOTA_WORDS):
+            raise AdapterError(f"COROS FIT 下载配额已用尽：{detail}",
+                               code="COROS_FIT_QUOTA_EXHAUSTED", retryable=False)
+        if detail:
+            raise AdapterError(f"COROS FIT 下载被拒绝：{detail}",
+                               code="COROS_FIT_DOWNLOAD_REJECTED", retryable=False)
+        raise AdapterError("Invalid COROS FIT envelope", code="GATE_TOOL_ERROR")
+    content = result.get("content")
+    if not isinstance(content, list) or len(content) != 2:
+        raise AdapterError("Unexpected COROS FIT content", code="GATE_EXTRA_CONTENT")
+    entry = content[1]
+    if not isinstance(entry, dict) or entry.get("type") != "resource":
+        raise AdapterError("COROS FIT payload is not a resource", code="GATE_NON_TEXT_CONTENT")
+    resource = entry.get("resource")
+    if not isinstance(resource, dict):
+        raise AdapterError("COROS FIT resource malformed", code="GATE_NON_TEXT_CONTENT")
+    if resource.get("mimeType") != "application/octet-stream":
+        raise AdapterError("Unexpected COROS FIT mime type", code="GATE_NON_TEXT_CONTENT")
+    blob = resource.get("blob")
+    if not isinstance(blob, str) or not blob:
+        raise AdapterError("COROS FIT blob missing", code="GATE_EMPTY_TEXT")
+    try:
+        data = base64.b64decode(blob, validate=True)
+    except (ValueError, TypeError):
+        raise AdapterError("COROS FIT blob is not base64", code="GATE_NOT_JSON") from None
+    if len(data) < 32:
+        raise AdapterError("COROS FIT blob too short", code="GATE_EMPTY_TEXT")
+    return data, meta
+
+
 def call_sleep_overview(token: str, since: date, until: date) -> tuple[dict, HttpMeta]:
     """Use the pinned read-only COROS sleep inventory and existing owner scope."""
     if not 0 <= (until - since).days <= 6:
@@ -603,6 +714,10 @@ def _open_readonly_tool(token: str, tool: str, *, production: bool) -> Callable[
         normalized_pin = contract.PINNED_SCHEMA_HASHES.get(tool)
     elif production and tool in _HEALTH_PINS:
         full_pin, normalized_pin = _HEALTH_PINS[tool]
+    elif tool == contract.FIT_TOOL:
+        # 二进制资源通道：只钉指纹，不走"行数据"契约（返回的是 base64 blob）。
+        full_pin = contract.FIT_TOOL_FULL_SHA256
+        normalized_pin = contract.FIT_TOOL_SCHEMA_HASHES.get(tool)
     else:
         spec = contract.verified_activity_tool(tool, production=production)
         if spec is None:

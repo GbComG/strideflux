@@ -17,12 +17,17 @@ import { useUserTimeZone } from '../hooks/useUserTimeZone';
 import type { ActivityDetail, ActivityLap, ActivityLaps, ActivityStream } from '../api/types';
 import {
   EMPTY_VALUE,
+  formatCadence,
   formatDateTimeInTimeZone,
+  formatDecimal,
   formatDistanceMeters,
   formatDuration,
   formatHeartRate,
   formatPace,
   formatSource,
+  formatStrideMeters,
+  formatTrainingEffect,
+  formatTrainingLoad,
 } from '../lib/format';
 import { useI18n, translate, type MessageKey, type TFunction } from '../i18n';
 
@@ -43,16 +48,16 @@ function corosEnumLabel(
 function buildLapColumns(showGarminMetrics: boolean): DataTableColumn<ActivityLap>[] {
   return [
   { key: 'lap_index', header: translate('activityDetail.lapIndex'), render: (lap) => lap.lap_index },
-  { key: 'distance_m', header: translate('activityDetail.lapDistance'), align: 'right', render: (lap) => lap.distance_m },
+  { key: 'distance_m', header: translate('activityDetail.lapDistance'), align: 'right', render: (lap) => formatDecimal(lap.distance_m, 0) },
   { key: 'duration_s', header: translate('activityDetail.lapDuration'), align: 'right', render: (lap) => formatDuration(lap.duration_s) },
   { key: 'pace', header: translate('activityDetail.lapPace'), align: 'right', render: (lap) => formatPace(lap.avg_pace_s_per_km) },
   { key: 'avg_hr', header: translate('activityDetail.lapAvgHr'), align: 'right', render: (lap) => formatHeartRate(lap.avg_hr) },
   { key: 'max_hr', header: translate('activityDetail.lapMaxHr'), align: 'right', render: (lap) => formatHeartRate(lap.max_hr) },
   ...(showGarminMetrics ? [
-    { key: 'avg_cadence_spm', header: translate('activityDetail.avgCadence'), render: (lap: ActivityLap) => metricValue(lap.avg_cadence_spm, ' spm') },
-    { key: 'avg_power_w', header: translate('activityDetail.avgPower'), render: (lap: ActivityLap) => metricValue(lap.avg_power_w, ' W') },
-    { key: 'elevation_gain_m', header: translate('activityDetail.ascent'), render: (lap: ActivityLap) => metricValue(lap.elevation_gain_m, ' m') },
-    { key: 'elevation_loss_m', header: translate('activityDetail.descent'), render: (lap: ActivityLap) => metricValue(lap.elevation_loss_m, ' m') },
+    { key: 'avg_cadence_spm', header: translate('activityDetail.avgCadence'), render: (lap: ActivityLap) => withUnit(formatCadence(lap.avg_cadence_spm), ' spm') },
+    { key: 'avg_power_w', header: translate('activityDetail.avgPower'), render: (lap: ActivityLap) => withUnit(formatDecimal(lap.avg_power_w, 0), ' W') },
+    { key: 'elevation_gain_m', header: translate('activityDetail.ascent'), render: (lap: ActivityLap) => withUnit(formatDecimal(lap.elevation_gain_m, 0), ' m') },
+    { key: 'elevation_loss_m', header: translate('activityDetail.descent'), render: (lap: ActivityLap) => withUnit(formatDecimal(lap.elevation_loss_m, 0), ' m') },
   ] : []),
   ];
 }
@@ -276,17 +281,17 @@ export default function ActivityDetailPage() {
               <Field label={t('activityDetail.bestPace')} value={withUnit(formatPace(data.best_pace_s_per_km), ' /km')} />
               <Field label={t('dashboard.avgHr')} value={withUnit(formatHeartRate(data.avg_hr), ' bpm')} />
               <Field label={t('activityDetail.maxHr')} value={withUnit(formatHeartRate(data.max_hr), ' bpm')} />
-              <Field label={t('activityDetail.avgCadence')} value={metricValue(data.avg_cadence_spm, ' spm')} />
-              <Field label={t('activityDetail.avgStride')} value={metricValue(data.avg_stride_m, ' m')} />
-              <Field label={t('activityDetail.avgPower')} value={metricValue(data.avg_power_w, ' W')} />
+              <Field label={t('activityDetail.avgCadence')} value={withUnit(formatCadence(data.avg_cadence_spm), ' spm')} />
+              <Field label={t('activityDetail.avgStride')} value={withUnit(formatStrideMeters(data.avg_stride_m), ' m')} />
+              <Field label={t('activityDetail.avgPower')} value={withUnit(formatDecimal(data.avg_power_w, 0), ' W')} />
               <Field
                 label={data.training_load_source
                   ? `${t('activityDetail.trainingLoad')} · ${formatSource(data.training_load_source)}`
                   : t('activityDetail.trainingLoad')}
-                value={metricValue(data.training_load)}
+                value={formatTrainingLoad(data.training_load)}
               />
-              <Field label={t('activityDetail.aerobicTE')} value={metricValue(data.aerobic_te)} />
-              <Field label={t('activityDetail.anaerobicTE')} value={metricValue(data.anaerobic_te)} />
+              <Field label={t('activityDetail.aerobicTE')} value={formatTrainingEffect(data.aerobic_te)} />
+              <Field label={t('activityDetail.anaerobicTE')} value={formatTrainingEffect(data.anaerobic_te)} />
               <Field label={t('activityDetail.trainingFocus')} value={corosEnumLabel(data.training_focus, 'trainingFocus', t)} />
               <Field label={t('activityDetail.performance')} value={corosEnumLabel(data.performance, 'performance', t)} />
               <Field label={t('activityDetail.ascent')} value={data.elevation_gain_m === null ? '—' : `${data.elevation_gain_m} m`} />
@@ -507,10 +512,6 @@ function ActivityLapsCard({ activityId }: { activityId: number }) {
 
 function withUnit(value: string, unit: string): string {
   return value === EMPTY_VALUE ? value : `${value}${unit}`;
-}
-
-function metricValue(value: number | null | undefined, unit = ''): string {
-  return value == null ? EMPTY_VALUE : `${value}${unit}`;
 }
 
 function Field({ label, value }: { label: string; value: string }) {

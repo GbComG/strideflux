@@ -266,3 +266,51 @@ def store_model_suggestions(
     if count:
         db.flush()
     return count
+
+
+def propose_fact_from_agent(
+    user_id: int, db: Session, *, fact_key: str, value: object,
+) -> dict:
+    """让 **DSH 侧 Agent** 通过工具调用提出一条档案事实（proposed，不生效）。
+
+    为什么需要这个入口（2026-11-30 审计）：历史实现里记忆建议是走
+    `/agent/conversations` 的 JSON 旁路（模型在回答里塞 `memory_suggestions`），
+    而产品现在跑在 DSH runtime 的 `/agent/runs` 上——那条链路**从不解析**这个旁路，
+    所以 `training_profile_facts` 一直是 0 行。DSH Agent 只会用工具，不会塞 JSON。
+
+    语义与 `store_model_suggestions` 保持一致：
+    - 只写 `status="proposed"` + `source="agent_inferred"`，**必须用户确认才生效**；
+    - 与已确认值相同则忽略（返回 `unchanged`）；
+    - 同一字段最多保留 `_PROPOSALS_PER_KEY` 条待确认，重复内容不重复写。
+
+    返回：`{"stored": bool, "reason": str, "fact_key": str, "version": int|None}`
+    """
+    from app.agent.training_memory import classify_memory_draft, parse_memory_draft
+
+    _require_owner_lock(user_id, db)
+    try:
+        draft = parse_memory_draft({"fact_key": fact_key, "value": value})
+    except Exception as exc:  # noqa: BLE001 - 校验失败要变成可读错误
+        raise ValidationAppError(f"档案事实不合法：{exc}") from exc
+
+    key = draft.fact_key
+    base_version = _accepted_version(user_id, db, "fact", key)
+    active = repo.active_for_update(user_id, db, "fact", key)
+    confirmed = parse_memory_draft(active.value_json) if active is not None else None
+    if classify_memory_draft(draft, confirmed) == "unchanged":
+        return {"stored": False, "reason": "unchanged", "fact_key": key, "version": None}
+
+    pending = repo.pending_facts_for_update(user_id, db, key, base_version, _PROPOSALS_PER_KEY)
+    payload = draft.model_dump(mode="json")
+    if any(row.value_json == payload for row in pending):
+        return {"stored": False, "reason": "duplicate_proposal", "fact_key": key, "version": None}
+    if len(pending) >= _PROPOSALS_PER_KEY:
+        return {"stored": False, "reason": "too_many_pending", "fact_key": key, "version": None}
+
+    version = _next_version(user_id, db, "fact", key)
+    db.add(TrainingProfileFact(
+        user_id=user_id, memory_key=key, version=version, base_version=base_version,
+        status="proposed", source="agent_inferred", value_json=payload, created_at=_now(),
+    ))
+    db.flush()
+    return {"stored": True, "reason": "proposed", "fact_key": key, "version": version}

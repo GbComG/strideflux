@@ -110,15 +110,24 @@ def _error_response(status_code: int, code: str, message: str, request_id: str, 
     )
 
 
-def create_app(*, allow_db_gate_bypass: bool = False, expose_api_root: bool = True) -> FastAPI:
+def create_app(*, allow_db_gate_bypass: bool = False, expose_api_root: bool = True,
+               expose_docs: bool = True) -> FastAPI:
     configure_logging()
     settings = get_settings()
+
+    # 桌面边界中间件只拦 `/api/*`，FastAPI 的默认文档路由挂在根路径上不受令牌保护：
+    # `/openapi.json` 会被任意本地进程读到（2026-12-01 发布审计 H2）。
+    # 桌面模式必须显式关闭，只保留服务端渲染的界面。
+    docs_kwargs = {} if expose_docs else {
+        "docs_url": None, "redoc_url": None, "openapi_url": None,
+    }
 
     app = FastAPI(
         title=f"{settings.APP_NAME} API",
         version=settings.APP_VERSION,
         description="RunnerData 统一数据服务（契约：docs/contracts/openapi.yaml）",
         lifespan=lifespan,
+        **docs_kwargs,
     )
     # 仅显式 opt-in 才允许在启动时跳过 SQLite 门禁；默认关闭。
     app.state.allow_db_gate_bypass = allow_db_gate_bypass

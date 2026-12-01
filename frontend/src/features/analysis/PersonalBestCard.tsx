@@ -4,7 +4,12 @@ import type { PersonalBestItem, PersonalBestRecord } from '../../api/types';
 import Card from '../../components/Card';
 import Skeleton from '../../components/Skeleton';
 import { useApi } from '../../hooks/useApi';
-import { formatActivityType, formatDateTimeInTimeZone, formatPace } from '../../lib/format';
+import {
+  formatActivityType,
+  formatDateTimeInTimeZone,
+  formatDecimal,
+  formatPace,
+} from '../../lib/format';
 import AnalysisErrorMessage from './AnalysisErrorMessage';
 import { useI18n, translate } from '../../i18n';
 
@@ -27,7 +32,7 @@ function basisText(record: PersonalBestRecord): string {
 function precisionText(record: PersonalBestRecord): string {
   if (record.precision === 'estimate') return translate('personalBestCard.referenceEstimate');
   if (record.precision === 'exact') return translate('personalBestCard.exactDistance');
-  return translate('personalBestCard.measuredOverM', { v1: record.overshoot_m.toFixed(0) });
+  return translate('personalBestCard.measuredOverM', { v1: formatDecimal(record.overshoot_m, 0) });
 }
 
 function RecordCell({ record, label }: { record: PersonalBestRecord; label?: string }) {
@@ -49,7 +54,7 @@ function DistanceRow({ item, timezone }: { item: PersonalBestItem; timezone: str
       <th scope="row" className="py-2 pr-3 text-left font-medium">
         {item.label}
         <span className="ml-1 block text-[11px] font-normal text-ink-muted">
-          {(item.distance_m / 1000).toFixed(1)} km
+          {formatDecimal(item.distance_m / 1000, 2)} km
         </span>
       </th>
       <td className="py-2 pr-3">
@@ -75,7 +80,7 @@ function DistanceRow({ item, timezone }: { item: PersonalBestItem; timezone: str
               {formatDateTimeInTimeZone(best.started_at, timezone)}
             </Link>
             <span className="block text-[11px] text-ink-muted">
-              {formatActivityType(best.activity_type)} · {(best.activity_distance_m / 1000).toFixed(2)} km
+              {formatActivityType(best.activity_type)} · {formatDecimal(best.activity_distance_m / 1000, 2)} km
             </span>
           </>
         ) : (

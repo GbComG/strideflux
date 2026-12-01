@@ -313,8 +313,10 @@ def test_normalize_partial_result_is_explicit() -> None:
                               token_provider=lambda: TOKEN)
     outcome = adapter.normalize_records([RECORD, {**RECORD, "sportType": 12345}])
     assert outcome.ok is False and outcome.partial is True
+    # observed 是 2026-12-01 新增的诊断字段：拒绝时必须带上"是哪个未收录的码"，
+    # 否则数据丢了也没法复盘（实测 22 个月里每月都有 1–3 条这样消失）。
     assert len(outcome.records) == 1 and outcome.rejected == [
-        {"index": 1, "reason": SPORT_CODE_UNKNOWN, "field": "sport_type"}]
+        {"index": 1, "reason": SPORT_CODE_UNKNOWN, "field": "sport_type", "observed": 12345}]
 
 
 def test_normalize_duplicate_records_keep_same_source_record_id() -> None:

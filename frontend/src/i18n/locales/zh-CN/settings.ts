@@ -23,6 +23,7 @@ const settings = {
   profileBaselineCard: {
     percentMaxHeartRate: '最大心率百分比',
     heartRateReserveKarvonen: '储备心率（卡氏公式）',
+    hrrExplanation: '默认按心率储备计算：目标心率 = 静息心率 +（最大心率 − 静息心率）× 强度；缺少 hr_max 或 hr_rest 时区间标记为不可计算，不会回退到最大心率百分比，也不会按年龄推算。',
     lactateThresholdHeartRate: '乳酸阈值心率',
     customZoneBoundaries: '自定义区间边界',
     weightMustBeBetween: '体重需在 0–500 kg 之间',

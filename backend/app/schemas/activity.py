@@ -60,7 +60,7 @@ class ActivityDetailOut(ActivityOut):
     elevation_loss_m: float | None = None
     note: str | None = None
     # 来源摘要指标，缺失保持 None。
-    avg_cadence_spm: int | None = None
+    avg_cadence_spm: float | None = None
     avg_power_w: float | None = None
     avg_stride_m: float | None = None
     training_load: float | None = None

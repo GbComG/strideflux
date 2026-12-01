@@ -5,7 +5,7 @@
  */
 import type { EChartsOption } from 'echarts';
 import type { TrackPoint } from '../api/types';
-import { EMPTY_VALUE, formatDuration } from '../lib/format';
+import { EMPTY_VALUE, formatCadence, formatDecimal, formatDuration, formatHeartRate } from '../lib/format';
 import { translate } from '../i18n';
 import { CHART_PALETTES, type ChartPalette } from '../theme/palette';
 
@@ -40,11 +40,11 @@ export function streamHasValues(points: TrackPoint[]): boolean {
 
 function axisValue(kind: StreamKind, value: number): string {
   if (kind === 'pace') {
-    return `${formatDuration(Math.round(value))}/km`;
+    return `${formatDuration(value)}/km`;
   }
-  if (kind === 'hr') return `${Math.round(value)} bpm`;
-  if (kind === 'elev') return `${Math.round(value)} m`;
-  return `${Math.round(value)} spm`;
+  if (kind === 'hr') return `${formatHeartRate(value)} bpm`;
+  if (kind === 'elev') return `${formatDecimal(value, 0)} m`;
+  return `${formatCadence(value)} spm`;
 }
 
 export function buildStreamChartOption(

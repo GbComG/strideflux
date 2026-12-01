@@ -23,7 +23,7 @@ from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,12 @@ from app.services.analysis import resolve_user_timezone
 from app.services.coros_oauth import get_coros_oauth_service
 from app.services.mcp_owner_approval import ApprovalStopped, DESKTOP_RUN, active_flow
 from app.services.normalization import NormalizationError, NormalizedRecord
+from app.services.sync_window import (
+    WindowError,
+    next_watermark,
+    normalize_mode,
+    resolve_window,
+)
 from app.services.sync_persist import (
     UpsertResult,
     substructure_targets,
@@ -57,6 +63,37 @@ MAX_EVENTS_PER_JOB = 200
 DEFAULT_WINDOW_DAYS = 30
 #: T10 训练指标默认窗口（自然日，含首尾）。
 TRAINING_WINDOW_DAYS = 28
+#: 稳态同步时训练指标只回看最近 N 天（厂商会对最近几天做修正）。
+METRICS_RECENT_DAYS = 7
+#: 每 N 天做一次 28 天全量刷新，保证更早的日子也会被覆盖。
+METRICS_FULL_REFRESH_INTERVAL = timedelta(days=7)
+
+#: 「窗口取全了，但这几条记录本身不可用」的拒绝原因。
+#:
+#: 语义区分（2026-12-01 增量审计）：``skipped_invalid`` 里混着两类东西：
+#:
+#: * **取数不完整**——截断、传输失败、我方解析器缺字段：重试还有机会救回来，
+#:   绝不能让水位前进，否则这批数据永久丢失。
+#: * **厂商内容不可用**——没有距离、运动码未收录、数值越界、边界日跨窗记录：
+#:   厂商给的就是这样，重试一万次也一样。卡住水位只会让日常增量永远重跑整段窗口。
+#:
+#: 因此后者不再阻塞水位，但仍如实计入 ``skipped_invalid`` 与事件，并在检查点里
+#: 单独记 ``content_rejected``，方便日后补齐运动码时做定向补录。
+VENDOR_CONTENT_REASONS = frozenset({
+    "DISTANCE_UNAVAILABLE",
+    "SPORT_CODE_UNKNOWN",
+    "VALUE_OUT_OF_RANGE",
+    "ACTIVITY_OUT_OF_WINDOW",
+    "COROS_DISTANCE_UNAVAILABLE",
+    "COROS_SPORT_CODE_UNKNOWN",
+    "COROS_VALUE_OUT_OF_RANGE",
+})
+
+
+def _is_vendor_content_reject(item: dict) -> bool:
+    reason = str(item.get("reason") or "")
+    return reason in VENDOR_CONTENT_REASONS
+
 
 def _utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
@@ -87,6 +124,17 @@ def _training_window(
     return end_day - timedelta(days=days - 1), end_day
 
 
+def _mark_metrics_full_refresh(db: Session, data_source: DataSource) -> None:
+    """记录"上次 28 天全量刷新时间"，只动自己这一个键，不覆盖其它配置。"""
+    config = dict(data_source.config_json or {})
+    config["metrics_full_refreshed_at"] = _iso(_utcnow())
+    data_source.config_json = config
+    try:
+        db.flush()
+    except Exception:  # noqa: BLE001 - 标记失败只影响下次是否全量，不能拖垮同步
+        db.rollback()
+
+
 def _utc_naive(value: datetime) -> datetime:
     """把入口时间统一成 naive UTC。
 
@@ -109,6 +157,34 @@ def _parse_iso(value: object) -> datetime | None:
         return datetime.fromisoformat(value)
     except ValueError:
         return None
+
+
+def _coverage_start(data_source: DataSource) -> datetime | None:
+    """Provider 实际可用的最早日期（存在 ``data_sources.config_json``，不新增列/迁移）。"""
+    config = data_source.config_json or {}
+    return _parse_iso(config.get("coverage_start"))
+
+
+def _record_coverage_start(user_id: int, db: Session, data_source: DataSource, value: datetime,
+                           *, reason: str = "observed_records") -> None:
+    """记录/修正 Provider 覆盖起点，供后续窗口钳制。
+
+    只用**观测证据**更新：
+    * 没有值 → 写入本次观测到的最早记录日期；
+    * 已有值但本次观测到更早的记录 → 下移（覆盖范围被证伪/扩大）；
+    * 观测到的更晚 → **不**上移（重叠窗口里本来就可能取不到更早的记录）。
+    """
+    config = dict(data_source.config_json or {})
+    previous = _parse_iso(config.get("coverage_start"))
+    if previous is not None and previous <= value:
+        return
+    config["coverage_start"] = _iso(value)
+    data_source.config_json = config
+    db.commit()
+    logger.info("sync_coverage_start_recorded", extra={
+        "user_id": user_id, "data_source_id": data_source.id, "coverage_start": _iso(value),
+        "previous": _iso(previous) if previous else None, "reason": reason,
+    })
 
 
 @dataclass(slots=True)
@@ -161,6 +237,15 @@ class SyncService:
             )
         if request.since and request.until and _utc_naive(request.since) > _utc_naive(request.until):
             raise ValidationAppError("since 不能晚于 until")
+        # 模式校验前移到创建任务之前：非法模式（如缺 since 的历史补齐）直接 422，不产生 failed 任务。
+        try:
+            request_mode = normalize_mode(
+                (request.options or {}).get("mode"),
+                requested_since=request.since, full=request.full,
+            )
+        except WindowError as exc:
+            raise ValidationAppError(str(exc)) from exc
+        request.options = {**(request.options or {}), "mode": request_mode}
 
         data_source = sync_repo.get_data_source(user_id, db, request.data_source_id)
         if data_source is None:
@@ -298,6 +383,9 @@ class SyncService:
         self._collect(outcome, job)
         data_source.last_synced_at = _utcnow()
         data_source.last_sync_result = outcome.status
+        # 只有完整成功才推进数据源级水位；partial/failed 保留旧值，下次自动重试该窗口。
+        if outcome.status == "succeeded":
+            data_source.watermark_at = job.requested_until or _utcnow()
         db.commit()
         outcome.events = events
         return outcome
@@ -318,10 +406,42 @@ class SyncService:
             raise AdapterError("数据源未配置适配器，无法取数", code="ADAPTER_NOT_CONFIGURED", retryable=False)
 
         now = _utcnow()
-        since = _utc_naive(request.since) if request.since else now - timedelta(days=DEFAULT_WINDOW_DAYS)
-        until = _utc_naive(request.until) if request.until else now
+        # 增量窗口：默认从「上次完整成功的水位 − 重叠窗口」续跑，不再每次回溯 30 天。
+        # 首次同步/无水位时保留原有 30 天回看（产品基线）；历史补齐必须显式 since。
+        try:
+            mode = normalize_mode(
+                (request.options or {}).get("mode"),
+                requested_since=request.since, full=request.full,
+            )
+            window = resolve_window(
+                mode=mode,
+                now=now,
+                requested_since=_utc_naive(request.since) if request.since else None,
+                requested_until=_utc_naive(request.until) if request.until else None,
+                last_success_until=sync_repo.last_success_until(user_id, db, data_source.id),
+                coverage_start=_coverage_start(data_source),
+                lookback_days=DEFAULT_WINDOW_DAYS,
+            )
+        except WindowError as exc:
+            raise ValidationAppError(str(exc)) from exc
+        since, until = window.since, window.until
         job.requested_since = since
         job.requested_until = until
+        job.checkpoint = {
+            **(job.checkpoint or {}),
+            "window": window.as_dict(),
+            "stages": {"activities": "fetching"},
+        }
+        db.commit()
+        self._event(
+            user_id, db, job.id, "window",
+            f"取数窗口 {since.date()}~{until.date()}（{mode}：{window.reason}）"
+            f"{'，已按 Provider 可用起始日截断' if window.limited_by_coverage else ''}",
+            events=events, budget=budget, payload=window.as_dict(),
+        )
+        # 记录 Provider 覆盖起点必须发生在取数之后：空窗口不能证明"Provider 从这里开始有数据"。
+        # 旧逻辑在取数前就用窗口下界写入 coverage_start，实测把一个只有 30 天回看的首次
+        # 同步写成了真实覆盖起点，之后所有更早的历史都被钳制掉（COROS 因此永远补不回 9 月）。
         self._heartbeat(db, job, phase="fetch")
 
         cfg = SourceConfig(
@@ -345,6 +465,8 @@ class SyncService:
             )
         # R4-C1（P1-02）：窗口外记录由适配器剔除，这里计入拒绝数，绝不静默丢弃。
         excluded: list[dict] = list(meta.get("excluded") or [])
+        # 厂商返回了、但这条记录自身不完整/不可识别：逐条拒绝并保留原因，不影响其它记录。
+        provider_rejected: list[dict] = list(meta.get("provider_rejected") or [])
         job.fetched = len(records)
         job.pages = int(meta.get("pages") or 1)
         self._event(user_id, db, job.id, "page",
@@ -359,10 +481,31 @@ class SyncService:
             self._event(user_id, db, job.id, "page",
                         "命中 limit 上限，结果可能被截断；本次不宣称数据完整",
                         level="warning", code="RESULT_TRUNCATED", events=events, budget=budget)
+        elif not records:
+            # 空窗口是"请求成功、该区间确实没有记录"，必须和"取数失败"分开说，
+            # 否则用户会以为是解析器坏了（实测 COROS 曾把空结果报成 GATE_HEADER_INVALID）。
+            self._event(user_id, db, job.id, "page",
+                        f"该区间没有记录：{since.date()}~{until.date()}（空结果，不是取数失败）",
+                        code="RESULT_EMPTY", events=events, budget=budget,
+                        payload={"window": {"since": since.date().isoformat(),
+                                           "until": until.date().isoformat()},
+                                 "empty": True})
+        if records:
+            # 用"本次真的取到的最早一条记录"作为覆盖证据：既能在首次同步写入，
+            # 也能在历史被证伪（观测到更早的数据）时把错误的旧值下移。
+            earliest = self._earliest_record_start(records)
+            if earliest is not None:
+                _record_coverage_start(user_id, db, data_source, earliest,
+                                       reason="observed_earliest_record")
         if excluded:
             self._event(user_id, db, job.id, "page",
                         f"授权窗口外记录 {len(excluded)} 条已被剔除，未写入业务表",
                         level="warning", code="ACTIVITY_OUT_OF_WINDOW",
+                        events=events, budget=budget)
+        if provider_rejected:
+            self._event(user_id, db, job.id, "page",
+                        f"厂商记录中有 {len(provider_rejected)} 条自身不完整，已逐条拒绝（原因见下）",
+                        level="warning", code="PROVIDER_RECORD_REJECTED",
                         events=events, budget=budget)
         self._heartbeat(db, job, phase="normalize")
 
@@ -378,19 +521,28 @@ class SyncService:
                     rejected.append({"reason": "ACTIVITY_OUT_OF_WINDOW", "field": "started_at"})
             normalized = in_window
         # 窗口外剔除与标准化拒绝合并计数，保证"不完整"不会被报告成完整成功。
-        rejected = [*rejected, *excluded]
+        rejected = [*rejected, *excluded, *provider_rejected]
+        content_rejected = [item for item in rejected if _is_vendor_content_reject(item)]
+        blocking_rejected = [item for item in rejected if not _is_vendor_content_reject(item)]
         stats = {
             "created": 0, "updated": 0, "duplicate": 0,
             "skipped_invalid": len(rejected), "failed_records": 0,
             "dedup_payload": 0, "truncated": truncated,
+            # 只有"取数不完整/我方还救得回来"的拒绝才阻塞覆盖水位。
+            "blocking_rejected": len(blocking_rejected),
+            "content_rejected": len(content_rejected),
         }
         self._event(user_id, db, job.id, "normalize",
-                    f"标准化：通过 {len(normalized)} 条，拒绝 {len(rejected)} 条",
+                    f"标准化：通过 {len(normalized)} 条，拒绝 {len(rejected)} 条"
+                    f"（其中厂商内容不可用 {len(content_rejected)} 条）",
                     events=events, budget=budget)
         for item in rejected:
+            observed = item.get("observed")
             self._event(user_id, db, job.id, "error",
-                        f"记录被拒绝：{item['reason']}（字段 {item.get('field') or '-'}）",
-                        level="warning", code=item["reason"], events=events, budget=budget)
+                        f"记录被拒绝：{item['reason']}（字段 {item.get('field') or '-'}"
+                        f"{'' if observed is None else f'，观测值 {observed}'}）",
+                        level="warning", code=item["reason"], events=events, budget=budget,
+                        payload={"observed": observed} if observed is not None else None)
 
         unique, dedup = self._dedupe(normalized)
         stats["dedup_payload"] = dedup
@@ -532,8 +684,30 @@ class SyncService:
                     f"健康同步结束：{status}，处理指标 {saved} 项",
                     level="warning" if problem else "info", code=code, events=events, budget=budget)
 
-    def _run_training_metrics(
-        self, user_id: int, db: Session, job: SyncJob, data_source: DataSource,
+    def _metrics_window_days(self, db: Session, data_source: DataSource,
+                             request: SyncRequest) -> int:
+        """训练指标窗口：稳态只回看最近 7 天，满 7 天做一次 28 天全量。
+
+        实测（2026-11-30，`_work/p9-sync`）：28 天窗口是**单次 MCP 调用 58 秒**，
+        而活动取数只有 ~19 秒 —— 每次同步都重读 28 天是总耗时的主要来源。
+
+        完整性不变差：最近 7 天每次同步都刷新（厂商修正能落到），
+        更早的日子靠"每 7 天一次的 28 天全量"覆盖；`full`/`backfill` 模式始终 28 天。
+        """
+        marker = (data_source.config_json or {}).get("metrics_full_refreshed_at")
+        if request.full or request.since is not None:
+            _mark_metrics_full_refresh(db, data_source)
+            return TRAINING_WINDOW_DAYS
+        if not isinstance(marker, str) or not marker:
+            _mark_metrics_full_refresh(db, data_source)
+            return TRAINING_WINDOW_DAYS
+        parsed = _parse_iso(marker)
+        if parsed is None or (_utcnow() - parsed) >= METRICS_FULL_REFRESH_INTERVAL:
+            _mark_metrics_full_refresh(db, data_source)
+            return TRAINING_WINDOW_DAYS
+        return METRICS_RECENT_DAYS
+
+    def _run_training_metrics(        self, user_id: int, db: Session, job: SyncJob, data_source: DataSource,
         request: SyncRequest, adapter: SourceAdapter | None,
         events: list[dict], budget: dict,
     ) -> dict:
@@ -560,11 +734,12 @@ class SyncService:
             "status": "failed",
         }
         try:
-            start_day, end_day = _training_window(user_id, db, request.until)
+            window_days = self._metrics_window_days(db, data_source, request)
+            start_day, end_day = _training_window(user_id, db, request.until, days=window_days)
             summary.update({
                 "start_date": start_day.isoformat(),
                 "end_date": end_day.isoformat(),
-                "window_days": TRAINING_WINDOW_DAYS,
+                "window_days": window_days,
             })
             trend = adapter.fetch_training_load_trend(  # type: ignore[attr-defined]
                 start_day.isoformat(), end_day.isoformat()
@@ -657,11 +832,19 @@ class SyncService:
         rejected = stats["skipped_invalid"]
         failed = stats["failed_records"]
         truncated = bool(stats.get("truncated"))
+        # 「厂商内容不可用」的拒绝（无距离/运动码未收录/越界/边界日）不是取数缺陷：
+        # 它们仍让状态停在 partial（如实反映有记录没入库），但不阻塞覆盖水位。
+        blocking = int(stats.get("blocking_rejected", rejected))
 
-        if persisted == 0 and (rejected or failed):
+        if persisted == 0 and (blocking or failed):
             status, code = "failed", "NO_RECORDS_PERSISTED"
-        elif rejected or failed or truncated:
+        elif truncated:
+            # 截断是"没取全"，必须有自己的错误码，不能和"详情失败"混成一个 partial。
+            status, code = "partial", "RESULT_TRUNCATED"
+        elif blocking or failed:
             status, code = "partial", None
+        elif rejected:
+            status, code = "partial", "VENDOR_CONTENT_REJECTED"
         elif stats.get("enrichment_failed"):
             status, code = "partial", "ACTIVITY_ENRICHMENT_PARTIAL"
         else:
@@ -680,6 +863,7 @@ class SyncService:
         job.skipped_duplicate = stats["duplicate"] + stats["dedup_payload"]
         job.skipped_invalid = rejected
         job.failed_records = failed
+        self._record_stage_checkpoint(job, status=status, stats=stats)
         sync_repo.mark_job_finished(user_id, db, job, status=status, error_code=code,
                                     error_message=None)
         outcome.status = status
@@ -700,9 +884,69 @@ class SyncService:
                     level=level, code=code)
         db.commit()
 
+    def _record_stage_checkpoint(self, job: SyncJob, *, status: str, stats: dict) -> None:
+        """按阶段记录检查点：只有**摘要取全了**才推进水位。
+
+        四种"不完整"必须分开（2026-11-30 / 12-01 两次审计结论）：
+
+        - ``truncated``：**根本没取全**（命中来源侧条数上限）→ 阻塞水位；
+        - ``failed_records``：活动本体写库失败 → 阻塞水位；
+        - ``blocking_rejected``：我方解析/契约层拒绝，还可能救回来 → 阻塞水位；
+        - ``enrichment_failed`` / ``content_rejected``：摘要已经拿到，缺的只是详情、圈次，
+          或厂商自己就没给可用记录 → **不阻塞摘要水位**，只把 ``stages.details`` 标成 pending。
+          这正是任务书要求的"摘要、详情、圈次解耦"：详情失败不能让人每天重跑整段窗口。
+
+        以前 ``truncated`` 被当成"详情小瑕疵"，水位照推 → 被截断掉的活动**永远不会再取**，
+        属于静默丢数据。现在截断一律不推进水位，并把阶段标成 ``truncated`` 以便诊断。
+        """
+        checkpoint = dict(job.checkpoint or {})
+        window = checkpoint.get("window") or {}
+        stages = dict(checkpoint.get("stages") or {})
+        truncated = bool(stats.get("truncated"))
+        blocking = int(stats.get("blocking_rejected") or 0)
+        activities_ok = not stats.get("failed_records") and not blocking
+        covered = status == "succeeded" or (
+            status == "partial" and activities_ok and not truncated)
+        if truncated:
+            stages["activities"] = "truncated"
+        elif covered:
+            stages["activities"] = "complete"
+        elif status == "partial":
+            stages["activities"] = "partial"
+        else:
+            stages["activities"] = "failed"
+        stages["details"] = "pending" if stats.get("enrichment_failed") else "complete"
+        checkpoint["stages"] = stages
+        checkpoint["coverage"] = {
+            "truncated": truncated,
+            "activities_covered": covered,
+            "blocking_rejected": blocking,
+            # 厂商内容不可用（无距离/运动码未收录/越界/边界日）：如实记录条数，
+            # 不阻塞水位，但保留证据，方便日后补齐映射后做定向补录。
+            "content_rejected": int(stats.get("content_rejected") or 0),
+            "details_pending": bool(stats.get("enrichment_failed")),
+            # 兼容旧字段（历史检查点与诊断脚本读的就是这个键）
+            "details_ok": not stats.get("enrichment_failed"),
+            "complete": covered,
+        }
+        watermark = next_watermark(
+            until=_parse_iso(window.get("until")),
+            status="succeeded" if covered else status,
+        )
+        if watermark is not None and covered:
+            checkpoint["watermark"] = _iso(watermark)
+        if stats.get("failed_records") or stats.get("enrichment_failed"):
+            checkpoint["details_pending"] = True
+        job.checkpoint = checkpoint
+
     def _mark_failed(self, user_id: int, db: Session, job: SyncJob, code: str,
                      message: str, *, level: str = "error", status: str = "failed") -> None:
         try:
+            checkpoint = dict(job.checkpoint or {})
+            stages = dict(checkpoint.get("stages") or {})
+            stages["activities"] = "cancelled" if status == "cancelled" else "failed"
+            checkpoint["stages"] = stages
+            job.checkpoint = checkpoint
             sync_repo.mark_job_finished(user_id, db, job, status=status,
                                         error_code=str(code)[:64], error_message=message[:512])
             self._event(user_id, db, job.id, "error", f"{code}: {message}", level=level, code=str(code)[:64])
@@ -725,6 +969,24 @@ class SyncService:
             outcome.training_metrics = dict(checkpoint["training_metrics"])
 
     # ------------------------------------------------------------- 心跳/回收
+    @staticmethod
+    def _earliest_record_start(records: list[dict]) -> datetime | None:
+        """取本次响应里最早一条记录的开始时间（UTC naive）；取不到返回 None。"""
+        candidates: list[datetime] = []
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            for key in ("started_at", "start_time", "startTimestamp", "start_timestamp"):
+                value = record.get(key)
+                if isinstance(value, datetime):
+                    candidates.append(_utc_naive(value) if value.tzinfo else value)
+                    break
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                    seconds = value / 1000 if value > 10_000_000_000 else value
+                    candidates.append(datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None))
+                    break
+        return min(candidates) if candidates else None
+
     def _heartbeat(self, db: Session, job: SyncJob, *, phase: str,
                    last_key: str | None = None) -> None:
         checkpoint = dict(job.checkpoint or {})
@@ -830,6 +1092,7 @@ class SyncService:
 
 
 _service: SyncService | None = None
+
 
 
 def get_sync_service() -> SyncService:

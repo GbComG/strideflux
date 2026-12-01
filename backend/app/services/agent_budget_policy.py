@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, localcontext
 
-from app.services.agent_cost import PriceSnapshot, PricingUnavailable
+from app.services.agent_cost import OffPeakTier, PriceSnapshot, PricingUnavailable
 from app.services.fx_rates import FxQuote, lookup_fx
 from app.services.model_catalog import FETCHED_AT, VERSION, OfficialModel, official_matches
 
@@ -62,6 +62,21 @@ class BudgetPolicy:
             "input": str(self.pricing.prompt_price),
             "output": str(self.pricing.completion_price),
             "cached_input": str(self.pricing.cached_price) if self.pricing.cached_price is not None else None,
+            "off_peak": (
+                {
+                    "input": str(self.pricing.off_peak.prompt_price),
+                    "output": str(self.pricing.off_peak.completion_price),
+                    "cached_input": str(self.pricing.off_peak.cached_price)
+                    if self.pricing.off_peak.cached_price is not None else None,
+                }
+                if self.pricing.off_peak is not None else None
+            ),
+            "peak_windows": (
+                [[start, end] for start, end in self.pricing.off_peak.peak_windows]
+                if self.pricing.off_peak is not None else None
+            ),
+            "billing_timezone": self.pricing.off_peak.timezone if self.pricing.off_peak is not None else None,
+            "peak_weekdays_only": self.pricing.off_peak.weekdays_only if self.pricing.off_peak is not None else None,
             "fx_to_cny": str(self.pricing.fx_rate) if self.pricing.fx_rate is not None
             and self.pricing.budget_currency == "CNY" else None,
             "budget_currency": self.pricing.budget_currency,
@@ -115,7 +130,9 @@ def _settings(user_id: int | None) -> dict | None:
         return settings.agent_currency_json if settings else None
 
 
-def _currency_policy(entry_currency: str, prices: tuple, stored: dict | None):
+def _currency_policy(
+    entry_currency: str, prices: tuple, stored: dict | None, off_peak: OffPeakTier | None = None,
+):
     from app.schemas.agent_currency import CurrencySettings
 
     settings = CurrencySettings(**(stored or {}))
@@ -131,6 +148,7 @@ def _currency_policy(entry_currency: str, prices: tuple, stored: dict | None):
         prices[0], prices[1], entry_currency, prices[2],
         budget_fx.rate if entry_currency != settings.budget_currency else None,
         settings.budget_currency, settings.display_currency, display_fx.rate if display_fx else None,
+        off_peak=off_peak,
     )
     if stored is None:
         daily, monthly = _caps()
@@ -165,12 +183,28 @@ def load_budget_policy(
         entry = official[0]
         if provider_key not in (None, entry.provider):
             raise QuoteUnavailable("provider_mismatch", "模型供应商与官方计费端点不匹配")
-        if not entry.billing_verified:
+        if not entry.billing_verified or (entry.off_peak is not None and not entry.peak_windows):
             raise QuoteUnavailable("billing_unverified", "当前端点的账单币种或计费时间无法确认")
-        pricing, daily, monthly, budget_fx, display_fx = _currency_policy(
-            entry.currency, (Decimal(entry.input_price), Decimal(entry.output_price),
-                             Decimal(entry.cached_price) if entry.cached_price is not None else None), stored,
-        )
+        tier = None
+        if entry.off_peak is not None:
+            # 分时价目：高峰价目仍作为预留上限，空闲时段价目用于结算。
+            try:
+                tier = OffPeakTier(
+                    Decimal(entry.off_peak[0]), Decimal(entry.off_peak[1]), Decimal(entry.off_peak[2]),
+                    tuple(entry.peak_windows), entry.billing_timezone, entry.peak_weekdays_only,
+                )
+            except (IndexError, TypeError):
+                raise QuoteUnavailable("billing_unverified", "当前端点的分时价目无法解析") from None
+        try:
+            pricing, daily, monthly, budget_fx, display_fx = _currency_policy(
+                entry.currency, (Decimal(entry.input_price), Decimal(entry.output_price),
+                                 Decimal(entry.cached_price) if entry.cached_price is not None else None), stored,
+                tier,
+            )
+        except PricingUnavailable as exc:
+            if isinstance(exc, QuoteUnavailable):
+                raise
+            raise QuoteUnavailable("billing_unverified", "当前端点的分时价目不可用") from None
         if not entry.capped_output or entry.capabilities.context_window is None:
             raise QuoteUnavailable("transport_unverified", "模型的已计费 Token 上限无法确认")
         return BudgetPolicy(

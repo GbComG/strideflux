@@ -11,6 +11,7 @@ import sys
 from uuid import uuid4
 
 from app.adapters import coros_gate as gate, coros_mcp_client as client, garmin_mcp_client as garmin
+from app.adapters import coros_retry as retry_policy
 from app.adapters.base import AdapterError
 from app.adapters.coros_audit_evidence import AcceptanceEvidence, PrivateEvidence
 from app.adapters.coros_activity_detail_text import parse_detail_response
@@ -207,7 +208,10 @@ def _launch(operation, access_token, evidence_directory, approval, *, store=None
                 if is_garmin:
                     return garmin.t10_raw_post(request, access_token, session, url=garmin.DEFAULT_ENDPOINT,
                                                complete_event=True)
-                return client._fixed_coros_post(request, access_token, session)
+                # 审计期间关闭传输重试：一次审计请求 = 一次真实往返，
+                # 否则证据里会出现多条 exchange，把"重试"记成"多次请求"。
+                with retry_policy.no_retry():
+                    return client._fixed_coros_post(request, access_token, session)
 
             def capture(request, token, session):
                 try:

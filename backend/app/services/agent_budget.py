@@ -260,6 +260,8 @@ def _snapshot(usage: AgentUsage, policy: BudgetPolicy, completion_bound: int) ->
 def _price(usage: AgentUsage) -> PriceSnapshot:
     from decimal import Decimal
 
+    from app.services.agent_cost import OffPeakTier
+
     metadata = usage.pricing_snapshot_json or {}
     budget_fx = metadata.get("budget_fx")
     display_fx = metadata.get("display_fx")
@@ -271,7 +273,32 @@ def _price(usage: AgentUsage) -> PriceSnapshot:
         from_units(usage.cached_price_units) if usage.cached_price_units is not None else None,
         rate, usage.budget_currency, usage.display_currency,
         Decimal(display_fx["rate"]) if display_fx else None,
+        off_peak=_off_peak_tier(metadata, OffPeakTier, Decimal),
     )
+
+
+def _off_peak_tier(metadata: dict, tier_type, decimal_type):
+    """Rebuild the captured time-of-day tariff, or None when the row predates it."""
+    tier = metadata.get("off_peak")
+    windows = metadata.get("peak_windows")
+    if not isinstance(tier, dict) or not isinstance(windows, list) or not windows:
+        return None
+    try:
+        cached = tier.get("cached_input")
+        return tier_type(
+            decimal_type(tier["input"]), decimal_type(tier["output"]),
+            decimal_type(cached) if cached is not None else None,
+            tuple((str(window[0]), str(window[1])) for window in windows),
+            str(metadata.get("billing_timezone") or "Asia/Shanghai"),
+            metadata.get("peak_weekdays_only") is not False,
+        )
+    except (KeyError, IndexError, TypeError, ValueError, ArithmeticError):
+        # A corrupt snapshot must not block settlement: fall back to the captured peak tariff.
+        return None
+
+
+def _utc(moment: datetime) -> datetime:
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
 
 
 def _record_estimate(usage: AgentUsage) -> None:
@@ -286,7 +313,8 @@ def _reported_cost(row: AgentUsage, usage: dict[str, Any]):
     completion_details = usage.get("completion_tokens_details") or {}
     cached = prompt_details.get("cached_tokens", usage.get("prompt_cache_hit_tokens", 0))
     reasoning = completion_details.get("reasoning_tokens")
-    cost = _price(row).settle(prompt, completion, cached)
+    # 分时价目按请求发起时刻（预留行 created_at）选择档位：先预留后结算，档位在调用前就已固定。
+    cost = _price(row).settle(prompt, completion, cached, at=_utc(row.created_at))
     if reasoning is not None and (type(reasoning) is not int or not 0 <= reasoning <= completion):
         reasoning = None
     return cost, prompt, completion, cached, reasoning

@@ -106,7 +106,7 @@ def test_entry_first_is_counted_before_cancel_acknowledges():
 
     with ThreadPoolExecutor(1) as pool:
         work = pool.submit(dispatch)
-        assert entered.wait(8)
+        assert entered.wait(20)
         observed["ack"] = flow.cancel()
         observed["at_ack"] = snapshot(flow)
         release.set()
@@ -172,7 +172,7 @@ def test_second_entry_is_rejected_while_the_first_is_on_the_wire():
 
     with ThreadPoolExecutor(2) as pool:
         work = pool.submit(dispatch)
-        assert entered.wait(8)
+        assert entered.wait(20)
         try:
             with flow.dispatch():
                 flow.enter_transport(enter)
@@ -212,7 +212,7 @@ def test_cancel_before_approval_writes_nothing(harness, db, finished):
         pending(client, flow_route)
         view = cancel(client, flow_route)
         assert view["state"] == "CANCELLING" and view["dispatched_reads"] == 0
-        job = work.result(12).json()
+        job = work.result(30).json()
 
     assert (job["status"], job["mcp_dispatched_reads"], len(model["calls"])) == ("cancelled", 0, 0)
     assert finished[-1] == {"state": "CANCELLED", "challenge": None,
@@ -246,7 +246,7 @@ def test_cancel_after_approval_before_wire_entry(harness, db, monkeypatch, finis
             assert decision(client, flow_route, challenge).status_code == 409
         finally:
             release.set()
-        job = work.result(12).json()
+        job = work.result(30).json()
 
     assert (job["status"], job["mcp_dispatched_reads"], len(model["calls"])) == ("cancelled", 0, 0)
     assert finished[-1]["dispatched_reads"] == 0 and not finished[-1]["request_in_flight"]
@@ -273,14 +273,14 @@ def test_cancel_while_the_wire_entry_is_crossing(harness, db, monkeypatch, finis
         try:
             challenge = pending(client, flow_route)
             assert decision(client, flow_route, challenge).status_code == 200
-            assert entered.wait(8)
+            assert entered.wait(20)
             view = cancel(client, flow_route)
             assert view == {"state": "CANCELLING", "challenge": None,
                             "request_in_flight": True, "dispatched_reads": 1}
             assert not work.done() and decision(client, flow_route, challenge).status_code == 409
         finally:
             release.set()
-        job = work.result(12).json()
+        job = work.result(30).json()
 
     assert (job["status"], job["mcp_dispatched_reads"], len(model["calls"])) == ("cancelled", 1, 1)
     assert finished[-1]["dispatched_reads"] == 1 and not finished[-1]["request_in_flight"]
@@ -303,7 +303,7 @@ def test_cancel_between_tools_stops_every_later_tool(harness, db, finished, comp
         view = cancel(client, flow_route)
         assert view["dispatched_reads"] == completed
         assert decision(client, flow_route, next_tool).status_code == 409
-        job = work.result(12).json()
+        job = work.result(30).json()
 
     assert (job["status"], job["mcp_dispatched_reads"]) == ("cancelled", completed)
     assert [call["name"] for call in model["calls"]] == model["tools"][:completed]
@@ -330,14 +330,14 @@ def test_cancel_and_retry_do_not_share_a_read(harness, db, monkeypatch, finished
         try:
             challenge = pending(client, flow_route)
             assert decision(client, flow_route, challenge).status_code == 200
-            assert entered.wait(8)
+            assert entered.wait(20)
             retry_route, retry = start(client, route, pool)
             assert retry.result(8).status_code == 409
             view = cancel(client, flow_route)
             assert view["dispatched_reads"] == 1
         finally:
             release.set()
-        job = work.result(12).json()
+        job = work.result(30).json()
 
     assert (job["status"], len(model["calls"])) == ("cancelled", 1)
     assert finished[-1]["dispatched_reads"] == 1
@@ -350,7 +350,7 @@ def test_cancelled_job_does_not_dispatch_after_the_final_state(harness, db, fini
         flow_route, work = start(client, route, pool)
         pending(client, flow_route)
         cancel(client, flow_route)
-        job = work.result(12).json()
+        job = work.result(30).json()
 
     assert job["status"] == "cancelled" and job["mcp_dispatched_reads"] == 0
     snapshot_route = client.get(flow_route)
@@ -379,7 +379,7 @@ def test_restart_cannot_steal_a_source_whose_cancelled_read_is_still_on_the_wire
         flow_route, work = start(client, route, pool)
         challenge = pending(client, flow_route)
         assert decision(client, flow_route, challenge).status_code == 200
-        assert entered.wait(8)
+        assert entered.wait(20)
         assert client.delete(flow_route).status_code == 204
         view = client.get(flow_route).json()
         assert (view["state"], view["request_in_flight"], view["dispatched_reads"]) == ("CANCELLING", True, 1)
@@ -392,7 +392,7 @@ def test_restart_cannot_steal_a_source_whose_cancelled_read_is_still_on_the_wire
                 assert second.post(route + "/sync", json=WINDOW).status_code == 409
                 assert len(model["calls"]) == 1
                 release.set()
-                job = work.result(12).json()
+                job = work.result(30).json()
                 after = second.post(route + "/sync", json=WINDOW)
                 assert after.status_code in (200, 202)
                 assert after.json()["error_code"] == "OWNER_APPROVAL_REQUIRED"

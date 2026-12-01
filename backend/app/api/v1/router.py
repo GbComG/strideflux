@@ -18,6 +18,7 @@ from app.api.v1 import (
     sources,
     system,
     training_memory,
+    training_assets,
     training_metrics,
     training_plans,
 )
@@ -34,6 +35,7 @@ api_router.include_router(agent_currency.router)
 api_router.include_router(garmin_sidecar.router)
 api_router.include_router(training_memory.router)
 api_router.include_router(training_plans.router)
+api_router.include_router(training_assets.router)
 api_router.include_router(profile.router)
 api_router.include_router(settings.router)
 api_router.include_router(model_profiles.router)

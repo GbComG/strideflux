@@ -24,6 +24,7 @@ const settings = {
   profileBaselineCard: {
     percentMaxHeartRate: 'Percent of max heart rate',
     heartRateReserveKarvonen: 'Heart rate reserve (Karvonen)',
+    hrrExplanation: 'Zones use heart rate reserve by default: target = resting HR + (max HR − resting HR) × intensity. Without hr_max and hr_rest the zones are marked uncomputable; there is no fallback to percent-of-max and no age-based estimate.',
     lactateThresholdHeartRate: 'Lactate threshold heart rate',
     customZoneBoundaries: 'Custom zone boundaries',
     weightMustBeBetween: 'Weight must be between 0 and 500 kg',

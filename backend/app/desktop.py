@@ -28,7 +28,7 @@ def local_application(frontend: Path, port: int, token: str, report=None, garmin
     from app.services.coros_oauth import CALLBACK_PATH
     from app.services.mcp_owner_approval import OwnerFlows
 
-    app = create_app(expose_api_root=False)
+    app = create_app(expose_api_root=False, expose_docs=False)
     app.state.mcp_owner_flows = OwnerFlows()
     app.state.desktop_startup = report
     if report:
@@ -179,8 +179,10 @@ def _serve(args, data_root, bundle, notify, stopping, entry_started):
             raise StartupFailure(f"检查界面文件失败。请重新安装{BRAND_ZH}。")
         # Pick the local SQLite profile before importing modules that read settings.
         os.environ.pop("DATABASE_URL", None)
+        # APP_ENV 必须显式置 prod：Settings 默认是 dev，打包后没有任何环节改过它，
+        # 发布包里 `/api/v1/system` 会把 env=dev 回显给前端（2026-12-01 发布审计 H1）。
         os.environ.update(RUNNERDATA_DESKTOP="1", RUNNERDATA_HOME=str(data_root),
-                          CORS_ORIGINS="", API_V1_PREFIX="/api/v1")
+                          CORS_ORIGINS="", API_V1_PREFIX="/api/v1", APP_ENV="prod")
         try:
             from app.core.credential_key import ensure_root_key_for_desktop
 
@@ -299,7 +301,9 @@ def main(entry_started=None):
     local_app_data = os.environ.get("LOCALAPPDATA") if bundle else None
     parser.add_argument("--data-root", type=Path, default=Path(local_app_data) / "RunnerData" if local_app_data else None)
     parser.add_argument("--frontend", type=Path, default=Path(bundle) / "frontend" if bundle else None)
-    parser.add_argument("--maintenance", choices=["backup", "restore", "open-copy"])
+    parser.add_argument("--maintenance", choices=["backup", "restore", "open-copy", "fit-backfill"])
+    parser.add_argument("--limit", type=int, default=5,
+                        help="fit-backfill 单次最多下载的 FIT 数量（厂商每日配额 50，保守取 5）")
     parser.add_argument("--port", type=int, default=_DESKTOP_PORT)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
@@ -311,6 +315,18 @@ def main(entry_started=None):
     log_path = data_root / "logs" / "runnerdata.log"
     if bundle and os.name == "nt":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(WINDOWS_APP_ID)
+    if args.maintenance == "fit-backfill":
+        # FIT 补全不进 UI：它是配额受限的运维动作，给 CLI 入口即可（发布审计 B3）。
+        from app.core.logging import configure_desktop_file_logging
+        from app.desktop_maintenance import run_fit_backfill
+
+        os.environ.update(RUNNERDATA_DESKTOP="1", RUNNERDATA_HOME=str(data_root),
+                          CORS_ORIGINS="", API_V1_PREFIX="/api/v1", APP_ENV="prod")
+        try:
+            configure_desktop_file_logging(data_root)
+        except OSError:
+            pass
+        return run_fit_backfill(data_root, limit=max(1, min(int(args.limit), 50)))
     if args.maintenance:
         from app.desktop_maintenance import select_profile
 

@@ -8,13 +8,17 @@ import Card from '../../components/Card';
 import EmptyState from '../../components/EmptyState';
 import Skeleton from '../../components/Skeleton';
 import { useApi } from '../../hooks/useApi';
-import { formatActivityType, formatDateTimeInTimeZone } from '../../lib/format';
+import {
+  formatActivityType,
+  formatDateTimeInTimeZone,
+  formatDecimal,
+} from '../../lib/format';
 import AnalysisErrorMessage from './AnalysisErrorMessage';
 import { useI18n, translate } from '../../i18n';
 
 /** AU 为相对负荷指数：展示层只保留整数，避免暗示绝对精度。 */
 export function formatLoadAu(value: number | null): string {
-  return value === null ? '—' : Math.round(value).toString();
+  return formatDecimal(value, 0);
 }
 
 function precisionLabel(item: ActivityTrainingLoad): string {
@@ -35,7 +39,7 @@ function options(data: AnalysisTrainingLoad): EChartsOption {
     tooltip: {
       trigger: 'axis',
       renderMode: 'richText',
-      valueFormatter: (value) => (typeof value === 'number' ? value.toFixed(1) : translate('thresholdCard.noData')),
+      valueFormatter: (value) => (typeof value === 'number' ? formatDecimal(value, 1) : translate('thresholdCard.noData')),
     },
     legend: { data: [translate('trainingLoadCard.weeklyLoadAu'), 'ACWR'], top: 0 },
     grid: { left: 44, right: 52, top: 36, bottom: 28 },
@@ -48,14 +52,14 @@ function options(data: AnalysisTrainingLoad): EChartsOption {
       {
         type: 'value',
         name: 'AU',
-        axisLabel: { formatter: (value: number) => Math.round(value).toString() },
+        axisLabel: { formatter: (value: number) => formatDecimal(value, 0) },
       },
       {
         type: 'value',
         name: 'ACWR',
         min: 0,
         max: 2,
-        axisLabel: { formatter: (value: number) => value.toFixed(1) },
+        axisLabel: { formatter: (value: number) => formatDecimal(value, 1) },
       },
     ],
     series: [
@@ -63,7 +67,7 @@ function options(data: AnalysisTrainingLoad): EChartsOption {
         type: 'bar',
         name: translate('trainingLoadCard.weeklyLoadAu'),
         data: weeks.map((week) =>
-          week.load_au === null ? null : Number(week.load_au.toFixed(1)),
+          week.load_au === null ? null : Number(formatDecimal(week.load_au, 1)),
         ),
         itemStyle: { opacity: 0.85 },
       },
@@ -193,7 +197,7 @@ export default function TrainingLoadCard({ query }: { query: AnalysisQuery }) {
                           {formatActivityType(item.activity_type)}
                         </span>
                       </td>
-                      <td className="py-1.5 pr-3 font-mono">{Math.round(item.duration_s / 60)} min</td>
+                      <td className="py-1.5 pr-3 font-mono">{formatDecimal(item.duration_s / 60, 0)} min</td>
                       <td className="py-1.5 pr-3 font-mono">{item.avg_hr ?? '—'}</td>
                       <td className="py-1.5 pr-3 font-mono">{formatLoadAu(item.load_au)}</td>
                       <td className="py-1.5 pr-3">
@@ -212,7 +216,7 @@ export default function TrainingLoadCard({ query }: { query: AnalysisQuery }) {
                           ? t('trainingLoadCard.main', { max_zone: item.max_zone })
                           : null}
                         {item.precision !== 'measured' && item.stream_coverage !== null
-                          ? t('trainingLoadCard.sampleCoverage', { v1: (item.stream_coverage * 100).toFixed(0) })
+                          ? t('trainingLoadCard.sampleCoverage', { v1: formatDecimal(item.stream_coverage * 100, 0) })
                           : null}
                         {reasonText(item) ? ` · ${reasonText(item)}` : ''}
                       </td>
@@ -255,7 +259,7 @@ export default function TrainingLoadCard({ query }: { query: AnalysisQuery }) {
                       <td className="py-1 pr-3 font-mono">{formatLoadAu(week.acute_7d_load_au)}</td>
                       <td className="py-1 pr-3 font-mono">{formatLoadAu(week.chronic_28d_load_au)}</td>
                       <td className="py-1 pr-3 font-mono">
-                        {week.acwr === null ? '—' : week.acwr.toFixed(2)}
+                        {week.acwr === null ? '—' : formatDecimal(week.acwr, 2)}
                       </td>
                       <td className="py-1 text-[11px] text-ink-muted">
                         {week.acwr_status === 'within_reference'

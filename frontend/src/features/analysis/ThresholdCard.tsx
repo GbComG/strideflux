@@ -8,15 +8,22 @@ import Card from '../../components/Card';
 import EmptyState from '../../components/EmptyState';
 import Skeleton from '../../components/Skeleton';
 import { useApi } from '../../hooks/useApi';
-import { formatActivityType, formatDateTimeInTimeZone, formatPace, formatSource } from '../../lib/format';
+import {
+  formatActivityType,
+  formatDateTimeInTimeZone,
+  formatDecimal,
+  formatPace,
+  formatSource,
+} from '../../lib/format';
 import AnalysisErrorMessage from './AnalysisErrorMessage';
 import { useI18n, translate } from '../../i18n';
 
 export function formatThresholdDuration(seconds: number | null): string {
   if (seconds === null || seconds <= 0) return '—';
-  const total = Math.round(seconds);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.round((total % 3600) / 60);
+  // 先按分钟取整再拆分，避免 3599 秒被显示成「60 分」这种进位错误。
+  const totalMinutes = Math.round(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
   return hours > 0 ? translate('thresholdCard.hMin', { hours, minutes }) : translate('thresholdCard.min', { minutes });
 }
 
@@ -40,13 +47,27 @@ function warningText(code: string): string {
   );
 }
 
+/** 秒 → “X 分 Y 秒”；图表与提示统一使用这一口径。 */
+export function formatThresholdClock(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds)) return '—';
+  const total = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(total / 60);
+  return translate('thresholdCard.minutesSeconds', { minutes, seconds: total % 60 });
+}
+
+/**
+ * 阈值暴露图：后端返回的统计仍是原始秒数，纵轴统一按累计分钟绘制（整数刻度），
+ * 提示框再换算回 X 分 Y 秒。同一时间只呈现一种单位，不并存秒/小时两套刻度。
+ */
 function options(data: ThresholdAnalysis): EChartsOption {
+  const minutesOf = (seconds: number | undefined) => (typeof seconds === 'number' ? seconds / 60 : 0);
   return {
     aria: { enabled: true },
     tooltip: {
       trigger: 'axis',
       renderMode: 'richText',
-      valueFormatter: (value) => (typeof value === 'number' ? formatThresholdDuration(value) : translate('thresholdCard.noData')),
+      valueFormatter: (value) =>
+        typeof value === 'number' ? formatThresholdClock(value * 60) : translate('thresholdCard.noData'),
     },
     legend: { data: [translate('thresholdCard.perSampleMeasured'), translate('thresholdCard.avgHrApproximation')], top: 0 },
     grid: { left: 48, right: 16, top: 36, bottom: 28 },
@@ -57,22 +78,24 @@ function options(data: ThresholdAnalysis): EChartsOption {
     },
     yAxis: {
       type: 'value',
-      name: translate('thresholdCard.seconds'),
-      axisLabel: { formatter: (value: number) => (value >= 3600 ? `${value / 3600}h` : `${value}s`) },
+      name: translate('thresholdCard.axisMinutes'),
+      minInterval: 1,
+      nameGap: 16,
+      axisLabel: { formatter: (value: number) => formatDecimal(value, 0) },
     },
     series: [
       {
         type: 'bar',
         name: translate('thresholdCard.perSampleMeasured'),
         stack: 'exposure',
-        data: data.bands.map((band) => data.exposure.measured.seconds_by_band[band.id] ?? 0),
+        data: data.bands.map((band) => minutesOf(data.exposure.measured.seconds_by_band[band.id])),
         itemStyle: { opacity: 0.9 },
       },
       {
         type: 'bar',
         name: translate('thresholdCard.avgHrApproximation'),
         stack: 'exposure',
-        data: data.bands.map((band) => data.exposure.approximate.seconds_by_band[band.id] ?? 0),
+        data: data.bands.map((band) => minutesOf(data.exposure.approximate.seconds_by_band[band.id])),
         itemStyle: { opacity: 0.45 },
       },
     ],
@@ -176,7 +199,7 @@ export default function ThresholdCard({ query }: { query: AnalysisQuery }) {
             <div className="rounded-panel border border-line px-3 py-2">
               <p className="text-ink-muted">{t('thresholdCard.measuredDurationShare')}</p>
               <p className="font-mono text-body font-semibold text-ink">
-                {(data.summary.measured_time_share * 100).toFixed(0)}%
+                {formatDecimal(data.summary.measured_time_share * 100, 0)}%
               </p>
             </div>
           </div>
@@ -221,7 +244,7 @@ export default function ThresholdCard({ query }: { query: AnalysisQuery }) {
                           {formatActivityType(item.activity_type)}
                         </span>
                       </td>
-                      <td className="py-1.5 pr-3 font-mono">{Math.round(item.duration_s / 60)} min</td>
+                      <td className="py-1.5 pr-3 font-mono">{formatDecimal(item.duration_s / 60, 0)} min</td>
                       <td className="py-1.5 pr-3 font-mono">{item.avg_hr ?? '—'}</td>
                       <td className="py-1.5 pr-3 font-mono">
                         {formatThresholdDuration(item.time_at_or_above_lthr_s)}
@@ -240,7 +263,7 @@ export default function ThresholdCard({ query }: { query: AnalysisQuery }) {
                       <td className="py-1.5 text-[11px] text-ink-muted">
                         {item.max_band ?? '—'}
                         {item.stream_coverage !== null
-                          ? t('thresholdCard.sampleCoverage', { v1: (item.stream_coverage * 100).toFixed(0) })
+                          ? t('thresholdCard.sampleCoverage', { v1: formatDecimal(item.stream_coverage * 100, 0) })
                           : ''}
                         {item.reason_codes.length ? ` · ${item.reason_codes.join(t('listSeparator.enumeration'))}` : ''}
                       </td>

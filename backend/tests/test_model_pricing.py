@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from decimal import Decimal
 from uuid import uuid4
 
 import httpx
@@ -27,8 +28,9 @@ def test_exact_endpoint_alias_ambiguity_and_currency(monkeypatch):
     _caps(monkeypatch)
     item = model_catalog.OFFICIAL_MODELS[0]
     alias = "synthetic-official-alias"
+    unverified = replace(item, model="synthetic-unverified-model", billing_verified=False)
     entry = replace(item, aliases=(alias,))
-    monkeypatch.setattr(model_catalog, "OFFICIAL_MODELS", (*model_catalog.OFFICIAL_MODELS[1:], entry))
+    monkeypatch.setattr(model_catalog, "OFFICIAL_MODELS", (*model_catalog.OFFICIAL_MODELS[1:], entry, unverified))
     exact = load_budget_policy(model_catalog.DASHSCOPE, item.model, "dashscope")
     matched = load_budget_policy(model_catalog.DASHSCOPE, alias, "dashscope")
     assert matched.pricing == exact.pricing
@@ -39,7 +41,7 @@ def test_exact_endpoint_alias_ambiguity_and_currency(monkeypatch):
         (model_catalog.DASHSCOPE, item.model, "openai", "provider_mismatch"),
         (model_catalog.DASHSCOPE, item.model.removesuffix("-25"), "dashscope", "unknown"),
         (model_catalog.OPENAI, "gpt-4.1-mini", "openai", "fx_missing"),
-        (model_catalog.DEEPSEEK[0], "deepseek-v4-flash", "deepseek", "billing_unverified"),
+        (model_catalog.DASHSCOPE, unverified.model, "dashscope", "billing_unverified"),
     ):
         with pytest.raises(QuoteUnavailable) as declined:
             load_budget_policy(endpoint, model, provider)
@@ -48,6 +50,35 @@ def test_exact_endpoint_alias_ambiguity_and_currency(monkeypatch):
     with pytest.raises(QuoteUnavailable) as declined:
         load_budget_policy(model_catalog.DASHSCOPE, alias, "dashscope")
     assert declined.value.status == "ambiguous"
+
+
+def test_deepseek_time_of_day_tariff_is_verifiable(monkeypatch):
+    """deepseek-flash 的峰谷价目与高峰窗口都已核对，因此计费时间可确认。"""
+    _caps(monkeypatch)
+    policy = load_budget_policy(model_catalog.DEEPSEEK[0], "deepseek-flash", "deepseek")
+    assert policy.provider == "deepseek" and policy.official_model.model == "deepseek-flash"
+    assert (policy.pricing.prompt_price, policy.pricing.completion_price) == (Decimal("2"), Decimal("8"))
+    assert policy.pricing.cached_price == Decimal("0.04")
+    tier = policy.pricing.off_peak
+    assert (tier.prompt_price, tier.completion_price, tier.cached_price) == (
+        Decimal("1"), Decimal("4"), Decimal("0.02"),
+    )
+    assert tier.peak_windows == (("09:00", "12:00"), ("14:00", "18:00"))
+    assert tier.timezone == "Asia/Shanghai" and tier.weekdays_only is True
+    metadata = policy.price_metadata()
+    assert metadata["off_peak"] == {"input": "1", "output": "4", "cached_input": "0.02"}
+    assert metadata["peak_windows"] == [["09:00", "12:00"], ["14:00", "18:00"]]
+    assert metadata["billing_timezone"] == "Asia/Shanghai"
+
+
+def test_deepseek_without_peak_windows_is_still_unverified(monkeypatch):
+    """只有空闲价目、没有高峰窗口时，计费时间依旧无法确认，必须失败关闭。"""
+    _caps(monkeypatch)
+    entry = next(item for item in model_catalog.OFFICIAL_MODELS if item.model == "deepseek-flash")
+    monkeypatch.setattr(model_catalog, "OFFICIAL_MODELS", (replace(entry, peak_windows=()),))
+    with pytest.raises(QuoteUnavailable) as declined:
+        load_budget_policy(model_catalog.DEEPSEEK[0], "deepseek-flash", "deepseek")
+    assert declined.value.status == "billing_unverified"
 
 
 def test_official_gateway_budget_and_independent_history(client, seeded_user, monkeypatch):

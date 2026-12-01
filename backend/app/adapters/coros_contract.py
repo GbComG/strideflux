@@ -89,6 +89,16 @@ ACTIVITY_TOOL_SCHEMA_HASHES = {
     LAP_TOOL: "0a3b9784dda4554d3ac93c664710fb6fa2f4ce25affaeeb14a3d1f44e4f026db",
 }
 
+#: FIT 文件下载工具：流数据的唯一通道。
+#: 它与 detail/lap 不同——返回的是二进制资源而不是结构化行，因此单独一套钉住指纹，
+#: 不放进 ``ACTIVITY_TOOL_SCHEMA_HASHES``（否则 enrich 会把它当成行数据解析）。
+#: 指纹来自 2026-11-26 真机 tools/list（34 个工具），算法与 gate 一致。
+FIT_TOOL = "downloadActivityFitFiles"
+FIT_TOOL_SCHEMA_HASHES: dict[str, str] = {
+    FIT_TOOL: "e0aa4e74dc4f8947ec5019a9a3fc3c246de9a389ab5da31c975d142aa3c6e9c6",
+}
+FIT_TOOL_FULL_SHA256 = "b63123b2a8d9cd4e5d05e5d92825c563b7582ef23b14e166d519167f002491f2"
+
 
 @dataclass(frozen=True, slots=True)
 class ActivityRows:
@@ -263,8 +273,21 @@ SPORT_CODE_TO_CATEGORY: dict[int, str] = {
     299: "cycling",            # helmet bike
     300: "swimming",           # pool swim
     301: "swimming",           # open water swim
+    # 2026-12-01 实测补录（records 文本自带英文运动名，不是猜测）：
+    #   "401   GPS Cardio"  → 通用 GPS 有氧，归 other
+    #   "901   Jump Rope"   → 跳绳（字段里是 Sets 不是 Distance），归 other
+    #   "906   Boxing"      → 拳击（无距离），归 other
+    #   "1002  Basketball"  → 篮球，归 other（不是跑步，绝不能混进跑量）
+    #   "1003  Soccer"      → 足球，归 other
+    #   "10001 Multisport"  → 多项运动，归 other
+    401: "other",              # GPS cardio
     402: "strength_training",  # strength
     900: "walking",            # walk
+    901: "other",              # jump rope
+    906: "other",              # boxing
+    1002: "other",             # basketball
+    1003: "other",             # soccer
+    10001: "other",            # multisport
 }
 
 

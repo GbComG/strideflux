@@ -54,7 +54,8 @@ class UserProfile(Base):
         VARCHAR(64), nullable=False, server_default=text("'Asia/Shanghai'"), comment="IANA 时区标识"
     )
     hr_zone_model: Mapped[str] = mapped_column(
-        enum_type("percent_max", "karvonen", "lthr", "manual"), nullable=False, server_default=text("'percent_max'")
+        enum_type("percent_max", "karvonen", "lthr", "manual"), nullable=False,
+        default="karvonen", server_default=text("'percent_max'"),
     )
     hr_zones_json: Mapped[dict | None] = mapped_column(JSON, nullable=True, comment="五区上下界")
     preferred_units: Mapped[str] = mapped_column(

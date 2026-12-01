@@ -5,7 +5,7 @@ from typing import Callable
 
 from sqlalchemy.orm import Session
 
-from app.agent.llm import LlmConfig, load_llm_config
+from app.agent.llm import LlmConfig, LlmNotConfiguredError, load_llm_config
 from app.agent.registry import registry
 from app.core.errors import ConflictError, ValidationAppError
 from app.repository import model_profiles as repo
@@ -38,7 +38,18 @@ def resolve(
     definition = registry.task(agent, task)
     row = repo.resolve_route(user_id, db, agent, task)
     if row is None:
-        return RoutedModel(legacy_loader(user_id, db), None, None, definition.required_capabilities)
+        try:
+            config = legacy_loader(user_id, db)
+        except LlmNotConfiguredError:
+            # 「一个模型都没配」与「配好并启用了、但没分配给任何路由」是两种状态的
+            # 不同故障：后者必须给出可操作的原因，而不是笼统的“尚未配置”。
+            if repo.has_enabled_profile(user_id, db):
+                raise ConflictError(
+                    "模型配置已启用，但尚未分配为全局默认模型：请在「模型分配」中为全局默认选择该模型",
+                    code="LLM_ROUTE_MISSING",
+                ) from None
+            raise
+        return RoutedModel(config, None, None, definition.required_capabilities)
     route, profile = row
     if profile is None:
         raise ConflictError("路由所指向的模型配置已不存在", code="LLM_PROFILE_NOT_FOUND")

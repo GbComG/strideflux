@@ -23,29 +23,8 @@ DESKTOP_RUN = uuid4().hex
 active_flow: ContextVar[OwnerFlow | None] = ContextVar("mcp_owner_flow", default=None)
 
 # Labels and purpose are controlled locally. A vendor description cannot change consent.
-DATA_READS = {
-    "garmin": {
-        "get_activities_by_date": "activities",
-        "get_activity": "activity_detail",
-        "get_activity_splits": "activity_laps",
-        "get_activity_fit_data": "activity_samples",
-        "get_training_status": "training_status",
-        "get_training_load_trend": "training_load",
-        "get_sleep_data": "sleep",
-        "get_hrv_data": "sleep_hrv",
-        "get_lactate_threshold": "lactate_threshold",
-        "get_body_battery": "body_battery",
-        "get_recovery_time_remaining": "recovery",
-    },
-    "coros": {
-        "querySportRecords": "activities",
-        "getActivityDetail": "activity_detail",
-        "queryActivityLapData": "activity_laps",
-        "querySleepOverview": "sleep",
-        "querySleepHrv": "sleep_hrv",
-        "queryFitnessAssessmentOverview": "fitness",
-    },
-}
+# 目录移入无依赖模块，供能力包复用（避免循环导入）。
+from app.services.read_tool_catalog import DATA_READS  # noqa: E402
 
 
 def canonical(value: object) -> str:
@@ -108,6 +87,9 @@ class OwnerFlow:
         # Held from the last stop check until the transport accepts the read.
         self._admission = Lock()
         self._dispatching = False
+        # 只读能力包：返回 True 表示本次读取已被用户既有授权覆盖，不再打扰用户。
+        # 默认 None = 保持逐项确认（最保守的默认值）。
+        self.auto_decide = None
 
     def snapshot(self) -> dict:
         with self.condition:
@@ -229,6 +211,21 @@ class OwnerFlow:
         self.check()
         binding = {"id": uuid4().hex, **proposed.binding()}
         self.audit("MCP_APPROVAL_REQUESTED", binding)
+        covered = False
+        gate = self.auto_decide
+        if gate is not None:
+            try:
+                covered = bool(gate({key: value for key, value in binding.items() if key != "id"}))
+            except Exception:  # noqa: BLE001 - 授权判定失败必须退回人工确认，绝不放行
+                covered = False
+        if covered:
+            # 命中只读能力包：直接按"已批准"继续走原有派发/取消仲裁，不产生新的等待窗口。
+            self.audit("MCP_APPROVAL_GRANTED_BY_BUNDLE", binding)
+            with self.condition:
+                self.check()
+                self.state = "APPROVED"
+            self.audit("MCP_APPROVAL_APPROVED", binding)
+            return binding
         with self.condition:
             self.check()
             self.challenge = {**binding, "arguments": json.loads(proposed.arguments),

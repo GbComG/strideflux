@@ -44,7 +44,12 @@ def _out(row, active, has_profiles: bool) -> SettingsOut:
             root_key_source=status.source,
         )
     llm.has_model_profiles = has_profiles
-    return SettingsOut(preferences=(row.preferences_json if row is not None else None) or {}, llm=llm)
+    # 内部状态（如只读能力包 `_capability_bundle`）不属于用户偏好，不通过本接口暴露。
+    preferences = {
+        key: value for key, value in ((row.preferences_json if row is not None else None) or {}).items()
+        if not str(key).startswith("_")
+    }
+    return SettingsOut(preferences=preferences, llm=llm)
 
 
 @router.get("/settings", response_model=SettingsOut, summary="读取用户界面与分析偏好（不返回密钥）")
@@ -60,7 +65,13 @@ def get_settings_endpoint(user: CurrentUser, db: DbSession) -> SettingsOut:
 def put_settings(user: CurrentUser, db: DbSession, payload: SettingsUpdate) -> SettingsOut:
     data = payload.model_dump(exclude_unset=True, exclude_none=True)
     if "preferences" in data:
-        data["preferences_json"] = data.pop("preferences")
+        # 保留内部状态键：用户改偏好不得把只读能力包等内部记录冲掉。
+        existing = users_repo.get_settings(user.user_id, db)
+        internal = {
+            key: value for key, value in ((existing.preferences_json if existing else None) or {}).items()
+            if str(key).startswith("_")
+        }
+        data["preferences_json"] = {**internal, **(data.pop("preferences") or {})}
     users_repo.upsert_settings(user.user_id, db, data)
     return get_settings_endpoint(user, db)
 

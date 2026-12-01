@@ -1,24 +1,38 @@
-﻿#ifndef BundleDir
+#ifndef BundleDir
   #error Compile using build.ps1 with the Inno Setup compiler path.
 #endif
 
 [Setup]
-AppId=RunnerData.LocalDesktop
+; 安装身份可在编译期覆盖，便于"隔离 AppId"的安装验收（默认与正式构建一致）。
+; 例：ISCC --define=AppId=RunnerData.Test.x --define=OutputBaseFilename=Test-Setup RunnerData.iss
+#ifndef AppId
+  #define AppId "RunnerData.LocalDesktop"
+#endif
+#ifndef OutputBaseFilename
+  #define OutputBaseFilename "StrideFlux-Setup"
+#endif
+; 安装目录可在编译期覆盖，便于隔离候选包安装（默认与正式构建一致）。
+#ifndef DefaultAppDir
+  #define DefaultAppDir "{localappdata}\Programs\RunnerData"
+#endif
+AppId={#AppId}
 AppName=长风赴遥 · StrideFlux
 AppPublisher=GbComG
-AppVersion=1.5.0
-DefaultDirName={localappdata}\Programs\RunnerData
+AppVersion=1.5.1
+DefaultDirName={#DefaultAppDir}
 DefaultGroupName=StrideFlux
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputBaseFilename=StrideFlux-Setup
+OutputBaseFilename={#OutputBaseFilename}
 VersionInfoDescription=长风赴遥 · StrideFlux 安装程序
-VersionInfoVersion=1.5.0.0
+VersionInfoVersion=1.5.1.0
 VersionInfoProductName=长风赴遥 · StrideFlux
 SetupIconFile=brand\RunnerData.ico
 UninstallDisplayIcon={app}\RunnerData.exe,0
-CloseApplications=yes
+; 绝不关闭用户正在运行的实例：安装只写 {app}，是否重启应用由用户自己决定。
+; 曾用 CloseApplications=yes，静默安装时把用户正在跑的 RunnerData.exe 直接关掉。
+CloseApplications=no
 RestartApplications=no
 DisableProgramGroupPage=yes
 
@@ -43,8 +57,12 @@ Type: files; Name: "{autoprograms}\RunnerData Backup.lnk"; Check: IsRunnerDataSh
 Type: files; Name: "{autoprograms}\RunnerData Restore.lnk"; Check: IsRunnerDataShortcut('{autoprograms}\RunnerData Restore.lnk', '--maintenance restore')
 Type: files; Name: "{autoprograms}\RunnerData Open Recovered Copy.lnk"; Check: IsRunnerDataShortcut('{autoprograms}\RunnerData Open Recovered Copy.lnk', '--maintenance open-copy')
 
+; 安装后自动启动必须显式开启：候选包验收时不允许"装完就拉起一个实例"，
+; 否则会与用户正在运行的正式实例抢 8765 端口。
+#ifdef AutoLaunchAfterInstall
 [Run]
 Filename: "{app}\RunnerData.exe"; WorkingDir: "{app}"; Description: "打开长风赴遥 · StrideFlux"; Flags: nowait postinstall skipifsilent
+#endif
 
 
 [Code]

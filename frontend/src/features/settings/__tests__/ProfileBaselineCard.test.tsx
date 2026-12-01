@@ -79,13 +79,25 @@ describe('ProfileBaselineCard 身体指标与基线', () => {
           hr_max: 188,
           hr_rest: 54,
           timezone: 'Asia/Shanghai',
-          hr_zone_model: 'percent_max',
+          hr_zone_model: 'karvonen',
           preferred_units: 'metric',
           week_start: 1,
           exclude_simulated: true,
           display_name: 'Runner',
         }),
       );
+    });
+  });
+
+  it('心率区间默认按 HRR：历史 percent_max 显示并回传 karvonen', async () => {
+    renderCard();
+    const select = await screen.findByLabelText('心率区间模型');
+    expect(select).toHaveValue('karvonen');
+    expect(screen.getByText(/心率储备/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '保存基线' }));
+    await waitFor(() => {
+      expect(updateProfile).toHaveBeenCalledWith(expect.objectContaining({ hr_zone_model: 'karvonen' }));
     });
   });
 

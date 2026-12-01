@@ -11,7 +11,11 @@ import type {
 import Card from '../../components/Card';
 import Skeleton from '../../components/Skeleton';
 import { useApi } from '../../hooks/useApi';
-import { formatDateTimeInTimeZone, formatPace } from '../../lib/format';
+import {
+  formatDateTimeInTimeZone,
+  formatDecimal,
+  formatPace,
+} from '../../lib/format';
 import AnalysisErrorMessage from './AnalysisErrorMessage';
 import { useI18n, translate } from '../../i18n';
 
@@ -89,10 +93,10 @@ function PredictionCell({ prediction, timezone }: { prediction: PerformancePredi
     <div>
       <p className="font-mono text-body font-semibold text-ink">{formatPerformanceTime(prediction.time_s)}</p>
       <p className="text-[11px] text-ink-muted">
-        {t('performanceCard.range', { v1: formatPerformanceTime(prediction.lower_s), v2: formatPerformanceTime(prediction.upper_s), v3: ' ', v4: prediction.lower_margin_pct.toFixed(1), v5: prediction.upper_margin_pct.toFixed(1) })}
+        {t('performanceCard.range', { v1: formatPerformanceTime(prediction.lower_s), v2: formatPerformanceTime(prediction.upper_s), v3: ' ', v4: formatDecimal(prediction.lower_margin_pct, 1), v5: formatDecimal(prediction.upper_margin_pct, 1) })}
       </p>
       <p className="mt-1 text-[11px] text-ink-secondary">
-        {t('performanceCard.confidenceAnchorsSpread', { v1: confidenceText(prediction.confidence), anchor_count: prediction.anchor_count, v3: prediction.spread_pct.toFixed(1) })}
+        {t('performanceCard.confidenceAnchorsSpread', { v1: confidenceText(prediction.confidence), anchor_count: prediction.anchor_count, v3: formatDecimal(prediction.spread_pct, 1) })}
       </p>
       {prediction.reason_codes.length > 0 && (
         <p className="mt-1 text-[11px] text-ink-muted">
@@ -111,7 +115,7 @@ function TargetRow({ target, timezone }: { target: PerformanceTarget; timezone: 
       <th scope="row" className="py-2 pr-3 text-left font-medium">
         {target.label}
         <span className="ml-1 block text-[11px] font-normal text-ink-muted">
-          {(target.distance_m / 1000).toFixed(1)} km
+          {formatDecimal(target.distance_m / 1000, 2)} km
         </span>
       </th>
       <td className="py-2 pr-3">
@@ -143,7 +147,7 @@ function TargetRow({ target, timezone }: { target: PerformanceTarget; timezone: 
         {target.status === 'actual' ? t('performanceCard.measured2') : target.status === 'predicted' ? t('performanceCard.predictedOnly') : t('metricSelector.unavailable')}
         {target.actual && target.prediction && target.model_minus_actual_pct !== null && (
           <span className="mt-1 block text-ink-muted">
-            {t('performanceCard.modelBacktest', { v1: target.model_minus_actual_pct > 0 ? '+' : '', v2: target.model_minus_actual_pct.toFixed(1) })}
+            {t('performanceCard.modelBacktest', { v1: target.model_minus_actual_pct > 0 ? '+' : '', v2: formatDecimal(target.model_minus_actual_pct, 1) })}
           </span>
         )}
       </td>
@@ -180,8 +184,8 @@ function PerformanceBody({ data }: { data: AnalysisPerformance }) {
   const { t } = useI18n();
   const model =
     data.model.source === 'personal_fit' && data.model.fit
-      ? t('performanceCard.personalFitKR', { v1: data.model.exponent.toFixed(3), v2: data.model.fit.r2.toFixed(2), points: data.model.fit.points })
-      : `Riegel k=${data.model.exponent.toFixed(2)}`;
+      ? t('performanceCard.personalFitKR', { v1: formatDecimal(data.model.exponent, 3), v2: formatDecimal(data.model.fit.r2, 2), points: data.model.fit.points })
+      : `Riegel k=${formatDecimal(data.model.exponent, 2)}`;
 
   return (
     <div className="space-y-4">
@@ -212,7 +216,7 @@ function PerformanceBody({ data }: { data: AnalysisPerformance }) {
                 <>
                   <p className="font-mono text-body font-semibold text-ink">
                     {data.change.recent_vs_prior_pct > 0 ? '+' : ''}
-                    {data.change.recent_vs_prior_pct.toFixed(1)}%
+                    {formatDecimal(data.change.recent_vs_prior_pct, 1)}%
                   </p>
                   <p className="text-[11px] text-ink-muted">
                     {t('performanceCard.fiveKEquivalent', { v1: data.change.direction === 'faster' ? t('performanceCard.fasterRecently') : data.change.direction === 'slower' ? t('performanceCard.slowerRecently') : t('performanceCard.aboutSame') })}
@@ -252,13 +256,13 @@ function PerformanceBody({ data }: { data: AnalysisPerformance }) {
         <p className="font-medium text-ink">{t('performanceCard.basisCalculationVerifiable')}</p>
         <p className="mt-1 font-mono">T2 = T1 × (D2/D1)^k</p>
         <p>
-          {t('performanceCard.exponentKMarathonMinimum', { v1: data.model.source === 'personal_fit' ? t('performanceCard.personalFit', { v1: data.model.exponent.toFixed(3) }) : `Riegel ${data.model.exponent.toFixed(2)}`, v2: data.model.marathon_min_exponent.toFixed(2) })}
+          {t('performanceCard.exponentKMarathonMinimum', { v1: data.model.source === 'personal_fit' ? t('performanceCard.personalFit', { v1: formatDecimal(data.model.exponent, 3) }) : `Riegel ${formatDecimal(data.model.exponent, 2)}`, v2: formatDecimal(data.model.marathon_min_exponent, 2) })}
         </p>
         <p>
           {t('performanceCard.predictionRangeHeuristicError', { note: data.training_context.note })}
         </p>
         <p className="mt-1">
-          {t('performanceCard.sampleAllTimeRecent', { all_time_sample_size: data.summary.all_time_sample_size, recent_sample_size: data.summary.recent_sample_size, activity_count: data.training_context.activity_count, v4: data.training_context.total_distance_km.toFixed(1), v5: ' ', algorithm_version: data.algorithm_version, metric_definition_ref: data.metric_definition_ref })}
+          {t('performanceCard.sampleAllTimeRecent', { all_time_sample_size: data.summary.all_time_sample_size, recent_sample_size: data.summary.recent_sample_size, activity_count: data.training_context.activity_count, v4: formatDecimal(data.training_context.total_distance_km, 2), v5: ' ', algorithm_version: data.algorithm_version, metric_definition_ref: data.metric_definition_ref })}
         </p>
       </div>
 

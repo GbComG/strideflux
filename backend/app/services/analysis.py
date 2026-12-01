@@ -28,6 +28,7 @@ from app.services.hr_zones import (
     can_compute_hr_zones,
     compute_hr_zones,
     missing_baseline_reason,
+    zone_model,
     zone_of,
 )
 
@@ -819,14 +820,15 @@ class AnalysisService:
     ) -> dict:
         """心率区间分布（活动级摘要：按平均心率归区，按活动总耗时累计）。
 
-        区间边界来自 user_profiles（percent_max / karvonen / lthr / manual）；
-        基线缺失时抛 ConflictError → 409，而不是返回一份空白图。
+        区间边界来自 user_profiles 的心率储备（HRR / Karvonen，默认）或 lthr / manual；
+        旧值 percent_max 读取时按 HRR 解释。基线缺失时抛 ConflictError → 409，
+        并说明缺的是 hr_max 还是 hr_rest，而不是返回一份空白图。
         """
         profile = users_repo.get_profile(user_id, db)
         if not can_compute_hr_zones(profile):
             raise ConflictError(missing_baseline_reason(profile), detail={"field": "hr_max"})
         zones = compute_hr_zones(profile)
-        model = getattr(profile, "hr_zone_model", None) or "percent_max"
+        model = zone_model(profile)
 
         timezone_name = _resolve_timezone(user_id, db)
         period = _resolve_period(

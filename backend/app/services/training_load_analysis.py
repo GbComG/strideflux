@@ -47,7 +47,14 @@ from app.services.analysis import (
     _resolve_period,
     _resolve_timezone,
 )
-from app.services.hr_zones import can_compute_hr_zones, compute_hr_zones, missing_baseline_reason, zone_of
+from app.services.hr_zones import (
+    can_compute_hr_zones,
+    compute_hr_zones,
+    display_zones,
+    missing_baseline_reason,
+    zone_model,
+    zone_of,
+)
 
 ZONE_WEIGHTS: dict[str, int] = {"Z1": 1, "Z2": 2, "Z3": 3, "Z4": 4, "Z5": 5}
 STREAM_COVERAGE_THRESHOLD = 0.8
@@ -397,8 +404,8 @@ class TrainingLoadAnalysisService:
             "partial_period": period.partial,
             "includes_simulated": include_simulated,
             "activity_types": list(RUNNING_ACTIVITY_TYPES),
-            "zone_model": (profile.hr_zone_model if profile is not None else None),
-            "zone_boundaries": zones,
+            "zone_model": (zone_model(profile) if profile is not None else None),
+            "zone_boundaries": display_zones(zones),
             "load_model": LOAD_MODEL,
             "summary": summary,
             "weeks": weeks,

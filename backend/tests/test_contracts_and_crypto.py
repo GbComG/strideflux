@@ -77,24 +77,62 @@ class _Profile:
 
 
 def test_hr_zone_baseline_gate():
-    from app.services.hr_zones import can_compute_hr_zones, compute_hr_zones, missing_baseline_reason, zone_of
+    import pytest
 
+    from app.services.hr_zones import (
+        DEFAULT_HR_ZONE_MODEL,
+        can_compute_hr_zones,
+        compute_hr_zones,
+        missing_baseline_reason,
+        zone_model,
+        zone_of,
+    )
+
+    assert DEFAULT_HR_ZONE_MODEL == "karvonen"
     assert can_compute_hr_zones(None) is False
-    assert can_compute_hr_zones(_Profile()) is False
-    assert "hr_max" in missing_baseline_reason(_Profile())
 
-    profile = _Profile(hr_max=190)
-    assert can_compute_hr_zones(profile) is True
+    legacy = _Profile()  # 旧默认 percent_max，且没有任何心率基线
+    assert zone_model(legacy) == "karvonen"
+    assert can_compute_hr_zones(legacy) is False
+    assert "hr_max" in missing_baseline_reason(legacy)
+
+    # 只有最大心率：HRR 不可计算，必须明确要求补静息心率，不得回退到最大心率百分比
+    only_max = _Profile(hr_max=190)
+    assert can_compute_hr_zones(only_max) is False
+    assert "hr_rest" in missing_baseline_reason(only_max)
+    with pytest.raises(ValueError):
+        compute_hr_zones(only_max)
+
+    profile = _Profile(hr_max=190, hr_rest=50)  # HRR = 140
     zones = compute_hr_zones(profile)
     assert [z["zone"] for z in zones] == ["Z1", "Z2", "Z3", "Z4", "Z5"]
-    assert zones[0]["lower_bpm"] == 95 and zones[-1]["upper_bpm"] == 190
-    assert zone_of(100, zones) == "Z1"
+    assert [z["lower_bpm"] for z in zones] == [120, 134, 148, 162, 176]
+    assert [z["upper_bpm"] for z in zones] == [134, 148, 162, 176, 190]
+    # 区间边界连续，既不重叠也不遗漏
+    assert all(a["upper_bpm"] == b["lower_bpm"] for a, b in zip(zones, zones[1:]))
+    # 归类使用未舍入边界：[下界, 上界)；超过上限仍归 Z5，低于 Z1 下界不归区
+    assert zone_of(119, zones) is None
+    assert zone_of(120, zones) == "Z1"
+    assert zone_of(133.9, zones) == "Z1"
+    assert zone_of(134, zones) == "Z2"
     assert zone_of(189, zones) == "Z5"
     assert zone_of(220, zones) == "Z5"
 
-    karvonen = _Profile(hr_zone_model="karvonen", hr_max=190, hr_rest=50)
-    assert can_compute_hr_zones(karvonen) is True
-    assert compute_hr_zones(karvonen)[0]["lower_bpm"] == 120  # 50 + (140*0.5)
+    # 旧值 percent_max 与 karvonen 结果一致：计算基准已统一为 HRR
+    legacy_profile = _Profile(hr_zone_model="percent_max", hr_max=190, hr_rest=50)
+    assert compute_hr_zones(legacy_profile) == compute_hr_zones(profile)
+
+    # HRmax 不大于 HRrest 时不可计算，并说明原因
+    for broken in (_Profile(hr_max=150, hr_rest=150), _Profile(hr_max=140, hr_rest=150)):
+        assert can_compute_hr_zones(broken) is False
+        assert "大于" in missing_baseline_reason(broken)
+
+    # 同一最大心率、不同静息心率 → 区间随心率储备变化
+    assert compute_hr_zones(_Profile(hr_max=190, hr_rest=60))[0]["lower_bpm"] == 125
+
+    # 乳酸阈心率是独立指标，不参与 HRR 区间计算
+    with_lthr = _Profile(hr_max=190, hr_rest=50, hr_lthr=170)
+    assert compute_hr_zones(with_lthr) == compute_hr_zones(profile)
 
 
 def test_contract_checker_detects_injected_drift():

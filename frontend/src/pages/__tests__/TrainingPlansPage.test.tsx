@@ -7,9 +7,20 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('shows loading and retry before showing the empty plan list', async () => {
   let finish!: (response: Response) => void;
-  const fetcher = vi.fn()
-    .mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }))
-    .mockResolvedValueOnce(Response.json({ items: [], next_before_id: null }));
+  let planCalls = 0;
+  // 页面还会读取训练资产（确认卡），按 URL 分流，避免与计划列表的排队响应互相抢占。
+  const fetcher = vi.fn(async (input: string) => {
+    const url = String(input);
+    if (url.includes('/training/assets')) {
+      return Response.json({ root: 'x', plans: [], logs: [], reviews: { weekly: [], monthly: [], cycle: [] }, body_metrics: false });
+    }
+    if (url.includes('/training/reviews/')) {
+      return Response.json({ kind: 'weekly', items: [] });
+    }
+    planCalls += 1;
+    if (planCalls === 1) return new Promise<Response>((resolve) => { finish = resolve; });
+    return Response.json({ items: [], next_before_id: null });
+  });
   vi.stubGlobal('fetch', fetcher);
   render(<MemoryRouter><TrainingPlansPage /></MemoryRouter>);
   expect(screen.getByRole('status', { name: '正在读取训练计划…' })).toBeVisible();
@@ -17,7 +28,7 @@ it('shows loading and retry before showing the empty plan list', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法读取计划');
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByText('还没有已保存的训练计划。')).toBeVisible();
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(planCalls).toBe(2);
 });
 
 it('reads the selected plan from the API and shows its API error', async () => {

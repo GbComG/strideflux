@@ -7,7 +7,14 @@ import Card from '../components/Card';
 import PageHeader from '../components/PageHeader';
 import { useApi } from '../hooks/useApi';
 import { useUserTimeZone } from '../hooks/useUserTimeZone';
-import { formatActivityType, formatDateTimeInTimeZone, formatDuration, formatSource } from '../lib/format';
+import {
+  formatActivityType,
+  formatDateTimeInTimeZone,
+  formatDecimal,
+  formatDistanceMeters,
+  formatDuration,
+  formatSource,
+} from '../lib/format';
 import { useI18n, translate } from '../i18n';
 
 function actionLabels(): Record<LinkAction, string> {
@@ -33,7 +40,7 @@ function SourceRecord({ record, link, timeZone }: { record: LinkRecord; link: bo
       {' · '}
       {link ? <Link className="underline" to={`/activities/${record.activity_id}`}>{t('activityLinksPage.activity', { activity_id: record.activity_id })}</Link>
         : <span>{t('activityLinksPage.activity', { activity_id: record.activity_id })}</span>}
-      <p>{formatDateTimeInTimeZone(record.started_at, timeZone)} · {formatActivityType(record.activity_type)} · {(record.distance_m / 1000).toFixed(2)} km · {formatDuration(record.duration_s)}</p>
+      <p>{formatDateTimeInTimeZone(record.started_at, timeZone)} · {formatActivityType(record.activity_type)} · {formatDistanceMeters(record.distance_m)} km · {formatDuration(record.duration_s)}</p>
     </div>
   );
 }
@@ -47,7 +54,7 @@ function PairDetails({ pair, timeZone, linked = false }: { pair: LinkPair; timeZ
         <SourceRecord record={pair.target} link timeZone={timeZone} />
         <SourceRecord record={pair.duplicate} link={!linked} timeZone={timeZone} />
       </div>
-      <p>{t('activityLinksPage.matchEvidenceStartOffset', { start_delta_s: metrics.start_delta_s, v2: (metrics.distance_ratio * 100).toFixed(1), v3: ' · ', v4: (metrics.duration_ratio * 100).toFixed(1), v5: Math.round(pair.confidence * 100), v6: metrics.gps_start_delta_m !== null ? t('activityLinksPage.gpsStartPointsM', { gps_start_delta_m: metrics.gps_start_delta_m }) : '' })}
+      <p>{t('activityLinksPage.matchEvidenceStartOffset', { start_delta_s: metrics.start_delta_s, v2: formatDecimal(metrics.distance_ratio * 100, 1), v3: ' · ', v4: formatDecimal(metrics.duration_ratio * 100, 1), v5: formatDecimal(pair.confidence * 100, 0), v6: metrics.gps_start_delta_m !== null ? t('activityLinksPage.gpsStartPointsM', { gps_start_delta_m: metrics.gps_start_delta_m }) : '' })}
       </p>
     </div>
   );

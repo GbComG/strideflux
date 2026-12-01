@@ -167,3 +167,47 @@ def get_recorded_activities(user_id: int, db: Session, ids: set[int]) -> dict[in
     )
     return {row.id: row for row in db.scalars(query).unique()}
 
+
+def stream_summaries(
+    user_id: int, db: Session, activity_id: int, stream_type: str | None = None,
+) -> list[dict]:
+    """每个采样流的聚合摘要（次数/最小/最大/均值/时间跨度）。
+
+    为什么需要：逐点读取一次只能取一种流，模型为了看 4 种流要调 4 次以上
+    （实测某回合调了 41 次 `activity_stream`）。摘要模式让"先看一眼形状"变成 1 次调用。
+    """
+    from sqlalchemy import func
+
+    query = (
+        select(
+            ActivityStream.stream_type,
+            func.count(ActivityStream.id),
+            func.min(ActivityStream.value),
+            func.max(ActivityStream.value),
+            func.avg(ActivityStream.value),
+            func.min(ActivityStream.t_offset_s),
+            func.max(ActivityStream.t_offset_s),
+        )
+        .join(Activity, Activity.id == ActivityStream.activity_id)
+        .where(
+            Activity.user_id == user_id,
+            Activity.deleted_at.is_(None),
+            ActivityStream.activity_id == activity_id,
+        )
+        .group_by(ActivityStream.stream_type)
+        .order_by(ActivityStream.stream_type)
+    )
+    if stream_type is not None:
+        query = query.where(ActivityStream.stream_type == stream_type)
+    return [
+        {
+            "stream_type": row[0],
+            "samples": int(row[1]),
+            "min": float(row[2]) if row[2] is not None else None,
+            "max": float(row[3]) if row[3] is not None else None,
+            "avg": round(float(row[4]), 3) if row[4] is not None else None,
+            "t_start_s": row[5],
+            "t_end_s": row[6],
+        }
+        for row in db.execute(query)
+    ]

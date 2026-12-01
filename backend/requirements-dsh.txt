@@ -1,0 +1,27 @@
+# DSH 运行时固定依赖（工程侧，不进主 requirements.txt）
+#
+# 固定 rc 线：运行时与 SDK 必须同版本；升级前先跑 MCP 挂载 / 事件契约 / 审批回灌 / 进程回收回归。
+#
+# 2026-11-30 升级：0.2.1rc2 → 0.2.2rc2
+# 原因（实测）：
+#   0.2.1rc2 的 SDK 服务端没有审批桥（`initialize` 只读 5 个字段，
+#   `approvalRequests` / `approval/request` 在 SDK 侧根本不存在），
+#   导致"越界写文件"必然 fail-closed，产品无法提供逐次审批。
+#   0.2.2rc2 实测可向宿主发 `approval/request`，宿主应答 `allowed-once` 后
+#   工具重试成功、文件真实落盘。
+#
+# 回退基线：0.2.1rc2（若 0.2.2rc2 出问题）。先把两个轮子 pip download 到本地目录，再：
+#   pip install --no-deps --force-reinstall \
+#     deepseek_harness_runtime_bin-0.2.1rc2-py3-none-win_amd64.whl \
+#     deepseek_harness_sdk-0.2.1rc2-py3-none-any.whl
+#
+# Windows x64 轮子 SHA-256（0.2.2rc2）：
+#   deepseek_harness_sdk-0.2.2rc2-py3-none-any.whl（24,513 B）
+#   deepseek_harness_runtime_bin-0.2.2rc2-py3-none-win_amd64.whl（86,959,936 B）
+#     a791af95a97be205a73354c6819e95b5fe2ff40a57ef8a78d53c188ee33e9aea
+#
+# 安装：
+#   python -m pip install -r backend/requirements-dsh.txt
+#
+deepseek-harness-sdk==0.2.2rc2
+deepseek-harness-runtime-bin==0.2.2rc2

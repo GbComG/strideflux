@@ -4,11 +4,14 @@ from dataclasses import asdict, dataclass
 
 from app.core.errors import ConflictError
 
-VERSION = "2026-11-25.1"
-FETCHED_AT = "2026-11-25"
+VERSION = "2026-11-29.1"
+FETCHED_AT = "2026-11-29"
 DASHSCOPE = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 OPENAI = "https://api.openai.com/v1/chat/completions"
 DEEPSEEK = ("https://api.deepseek.com/chat/completions", "https://api.deepseek.com/v1/chat/completions")
+# 官方口径（2026-11-29 核对 api-docs.deepseek.com）：北京时间周一至周五（不含中国法定节假日）
+# 09:00-12:00、14:00-18:00 为高峰时段；其余时段（含周末与节假日全天）按空闲时段计价。
+PEAK_0900_1800 = (("09:00", "12:00"), ("14:00", "18:00"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,8 +41,15 @@ class OfficialModel:
     effective_at: str | None = None
     # Regional/account/schedule dependent billing needs an explicit approved authority.
     billing_verified: bool = False
+    # 空闲时段价格（输入, 输出, 缓存命中）。与 peak_windows 一起构成完整的分时价目：
+    # 只有两者都被记录时，计费时间才是“可确认”的。
     off_peak: tuple[str, str, str] | None = None
     capped_output: bool = False
+    # 高峰时段（本地时间 HH:MM，左闭右开）。窗口之外一律按空闲时段计价。
+    peak_windows: tuple[tuple[str, str], ...] = ()
+    billing_timezone: str = "Asia/Shanghai"
+    # 官方口径：仅在工作日（不含法定节假日）进入高峰；周末全天为空闲时段。
+    peak_weekdays_only: bool = True
 
 
 OFFICIAL_MODELS = (
@@ -59,13 +69,15 @@ OFFICIAL_MODELS = (
         "deepseek", "deepseek-flash", ("deepseek-v4-flash", "deepseek-v4-flash-vision-exp"), DEEPSEEK,
         Capabilities(True, False, True, 1048576, 393216),
         "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/", "CNY", "2", "8", "0.04",
-        off_peak=("1", "4", "0.02"),
+        billing_verified=True, capped_output=True,
+        off_peak=("1", "4", "0.02"), peak_windows=PEAK_0900_1800,
     ),
     OfficialModel(
         "deepseek", "deepseek-v4-pro", (), DEEPSEEK,
         Capabilities(True, False, True, 1048576, 393216),
         "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/", "CNY", "9", "27", "0.30",
-        off_peak=("4.5", "13.5", "0.15"),
+        billing_verified=True, capped_output=True,
+        off_peak=("4.5", "13.5", "0.15"), peak_windows=PEAK_0900_1800,
     ),
 )
 

@@ -19,7 +19,7 @@ logger = get_logger("runnerdata.bootstrap")
 _DEFAULT_PROFILE: dict[str, object] = {
     "display_name": "Runner",
     "timezone": "Asia/Shanghai",
-    "hr_zone_model": "percent_max",
+    "hr_zone_model": "karvonen",
     "preferred_units": "metric",
     "week_start": 1,
     "exclude_simulated": 1,

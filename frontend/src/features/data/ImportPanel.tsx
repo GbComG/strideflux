@@ -29,7 +29,10 @@ import {
   signatureOf,
   type ImportTemplate,
 } from './importTemplates';
-import { summarizeErrorDetail } from '../../lib/format';
+import {
+  formatDecimal,
+  summarizeErrorDetail,
+} from '../../lib/format';
 
 const LEVEL_STYLES: Record<ImportIssue['level'], string> = {
   error: 'bg-danger-soft text-danger',
@@ -356,7 +359,7 @@ export default function ImportPanel({ onImported }: ImportPanelProps = {}) {
             />
             {file ? (
               <p className="mt-1 truncate text-caption text-ink-muted">
-                {file.name} · {(file.size / 1024).toFixed(1)} KB
+                {file.name} · {formatDecimal(file.size / 1024, 1)} KB
               </p>
             ) : null}
           </div>

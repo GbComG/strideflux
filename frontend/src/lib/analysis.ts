@@ -15,6 +15,7 @@ import {
   addDaysToDateKey,
   dateKeyInTimeZone,
   formatCount,
+  formatDecimal,
   formatDistanceMeters,
   formatDuration,
   formatHeartRate,
@@ -374,15 +375,15 @@ export function formatBucketMetricValue(
 export function formatMetricAxisValue(metric: AnalysisMetricKey, value: number): string {
   switch (metric) {
     case 'distance':
-      return Number(value).toFixed(1);
+      return formatDecimal(value, 1);
     case 'count':
-      return String(Math.round(value));
+      return formatDecimal(value, 0);
     case 'duration':
-      return Number(value).toFixed(1);
+      return formatDecimal(value, 1);
     case 'pace':
       return formatPace(value);
     case 'hr':
-      return String(Math.round(value));
+      return formatDecimal(value, 0);
     default:
       return String(value);
   }

@@ -39,6 +39,12 @@ vi.mock('../../api/analysis', () => ({
   getAnalysisSummary: vi.fn(),
 }));
 
+// 网络设置卡片自己会发 /sources/coros/network 请求；这里只测 SourcesPage 的编排，
+// 所以把它 stub 掉（与 AgentWorkspace 对 TrainingMemoryCard 的处理一致）。
+vi.mock('../../features/sources/CorosNetworkSettings', () => ({
+  default: () => <div>COROS 网络设置</div>,
+}));
+
 const source = {
   id: 1,
   source_type: 'garmin_mcp' as const,
@@ -134,7 +140,8 @@ describe('SourcesPage 手动同步', () => {
     await waitFor(() => expect(triggerSyncMock).toHaveBeenCalledTimes(1));
     expect(triggerSyncMock).toHaveBeenCalledWith(1, expect.objectContaining({ approvalFlowId: expect.any(String) }));
     expect(request).toHaveBeenCalledWith('/desktop/garmin-sidecar', { signal: expect.any(AbortSignal) });
-    expect(request).toHaveBeenCalledTimes(1);
+    // 页面还会读取只读能力包授权状态（/sources/capability-grants），这里只统计侧车调用
+    expect(vi.mocked(request).mock.calls.filter(([path]) => path === '/desktop/garmin-sidecar')).toHaveLength(1);
     await waitFor(() => expect(screen.getByText(/任务 #12 完成：活动新增 2/)).toBeInTheDocument());
     expect(screen.getByText(/训练指标 1 条新增，1 天有数据/)).toBeInTheDocument();
   });
@@ -208,6 +215,9 @@ it('registers and tests an existing MCP without starting the managed sidecar', a
   const api = vi.mocked(request);
   api.mockImplementation(async (path) => {
     if (path === '/desktop/garmin-sidecar') return { state: 'not_bundled', bundled: false };
+    if (path === '/sources/capability-grants') {
+      return { version: 1, providers: {}, totals: { tools: 0, granted: 0, pending: 0, changed: 0 } };
+    }
     if (path === '/sources') return source;
     if (path === '/sources/1/test') {
       listSourcesMock.mockResolvedValue({ items: [source], total: 1 });
@@ -219,7 +229,8 @@ it('registers and tests an existing MCP without starting the managed sidecar', a
   fireEvent.click(await screen.findByRole('button', { name: '连接现有 MCP' }));
 
   expect(await screen.findByRole('button', { name: '测试现有 MCP 连接' })).toBeEnabled();
-  expect(api.mock.calls.map(([path]) => path)).toEqual(['/desktop/garmin-sidecar', '/sources', '/sources/1/test']);
+  expect(api.mock.calls.map(([path]) => path).filter((path) => path !== '/sources/capability-grants'))
+    .toEqual(['/desktop/garmin-sidecar', '/sources', '/sources/1/test']);
   expect(await screen.findByRole('button', { name: '同步' })).toBeEnabled();
 });
 

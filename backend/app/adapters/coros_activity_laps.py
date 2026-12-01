@@ -80,13 +80,16 @@ def _float(value: Any) -> float | None:
 
 
 def _group_key(group_type: int, distance_cm: int) -> str:
-    if group_type == 10 and distance_cm == 100000:
-        return "1000m"
-    if group_type == 2 and distance_cm == 40000:
-        return "400m"
+    """分组名只由**单圈距离**决定。
+
+    实测同一 ``type`` 会配不同 ``lapDistance``（出现过 (2, 40000) 与 (2, 100000)），
+    所以 ``type`` 不是单位、不能用来命名分组；它只作为原始元数据保留。
+    """
     if group_type == -1:
         return "full"
-    return f"group_type_{group_type}_{distance_cm}cm"
+    if distance_cm > 0:
+        return f"{round(distance_cm / 100)}m"
+    return f"group_type_{group_type}"
 
 
 def _normalize_lap(lap: Mapping[str, Any]) -> dict[str, Any]:
@@ -98,18 +101,22 @@ def _normalize_lap(lap: Mapping[str, Any]) -> dict[str, Any]:
     cumulative_s = _float(lap.get("totalLength"))
     if lap_index is None or lap_index < 1:
         raise ValueError("LAP_INDEX_INVALID")
-    if distance_cm is None or distance_cm <= 0:
+    if distance_cm is None or distance_cm < 0:
         raise ValueError("LAP_DISTANCE_INVALID")
     if duration_s is None or duration_s <= 0 or cumulative_s is None or cumulative_s < 0:
         raise ValueError("LAP_DURATION_INVALID")
     distance_m = round(distance_cm / 100.0, 2)
     pace = _float(lap.get("avgPace"))
     pace_derived = False
-    if pace is None:
+    if pace is None and distance_m > 0:
+        # 时间型圈（实测 distance=0、time>0）没有距离可除，绝不用 0 距离硬算配速。
         pace = round(duration_s / (distance_m / 1000.0), 2)
         pace_derived = True
-    if pace <= 0:
-        raise ValueError("LAP_PACE_INVALID")
+    if pace is not None and pace <= 0:
+        if distance_m > 0:
+            raise ValueError("LAP_PACE_INVALID")
+        # 时间型圈（distance=0）厂商给 avgPace=0：这是"没有配速"，不是坏数据。
+        pace = None
     stride_cm = _float(lap.get("avgStrideLength"))
     speed_raw = _float(lap.get("avgSpeedV2"))
     result = {
@@ -118,7 +125,7 @@ def _normalize_lap(lap: Mapping[str, Any]) -> dict[str, Any]:
         "distance_m": distance_m,
         "duration_s": round(duration_s, 2),
         "cumulative_s": round(cumulative_s, 2),
-        "avg_pace_s_per_km": round(pace, 2),
+        "avg_pace_s_per_km": round(pace, 2) if pace is not None else None,
         "pace_derived": pace_derived,
         "avg_speed_v2_raw": speed_raw,
         "avg_speed_kmh_inferred": round(speed_raw / 100.0, 4) if speed_raw is not None else None,
@@ -191,10 +198,13 @@ def parse_lap_data(data: Any, *, expected_label_id: str,
         lap_distance_cm = _int(group.get("lapDistance"))
         fast_indices = group.get("fastLapIndexList")
         rows = group.get("laps")
-        if group_type not in (-1, 2, 10):
-            return _failure("LAP_GROUP_TYPE_UNVERIFIED")
+        if group_type is None:
+            return _failure("LAP_GROUP_TYPE_INVALID")
+        # 不按 type 白名单拒绝：实测 (10,100000)/(11,500000)/(12,1000000)/(2,40000)/(2,100000)
+        # 都存在，type 只是原始元数据。真正的结构约束是"单圈距离必须为正"（full 组除外）。
         if lap_distance_cm is None or lap_distance_cm <= 0:
-            return _failure("LAP_GROUP_DISTANCE_INVALID")
+            if group_type != -1:
+                return _failure("LAP_GROUP_DISTANCE_INVALID")
         if (not isinstance(fast_indices, list)
                 or any(_int(index) is None for index in fast_indices)):
             return _failure("LAP_FAST_INDEX_INVALID")
@@ -217,11 +227,16 @@ def parse_lap_data(data: Any, *, expected_label_id: str,
             }
             normalized_rows.append(normalized)
         total_laps += len(normalized_rows)
+        key = _group_key(group_type, lap_distance_cm)
+        if any(group["group_key"] == key for group in normalized_groups):
+            # 同一单圈距离可能出现不同 type（实测同时有 (10,100000) 与 (2,100000)）：
+            # 用 type 消歧，绝不合并两个不同分组。
+            key = f"{key}__type{group_type}"
         normalized_groups.append({
-            "group_key": _group_key(group_type, lap_distance_cm),
+            "group_key": key,
             "type": group_type,
             "lap_distance_cm": lap_distance_cm,
-            "lap_distance_m": round(lap_distance_cm / 100.0, 2),
+            "lap_distance_m": round(lap_distance_cm / 100.0, 2) if lap_distance_cm else None,
             "fast_lap_index_list": [int(index) for index in fast_indices],
             "lap_count": len(normalized_rows),
             "distance_sum_m": round(sum(row["distance_m"] for row in normalized_rows), 2),

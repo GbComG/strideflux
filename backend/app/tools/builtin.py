@@ -19,6 +19,7 @@ from app.services.activities import (
 )
 from app.services.activity_link import list_candidates
 from app.services.analysis import get_analysis_service
+from app.services.km_splits import km_splits
 from app.repository import activities as activities_repo
 from app.tools.registry import ToolRegistry, ToolSpec
 from app.tools.professional import register_professional_tools
@@ -43,8 +44,23 @@ ACTIVITY_DETAIL_PARAMS: dict[str, Any] = {
     "type": "object",
     "properties": {
         "activity_id": {"type": "integer", "minimum": 1, "description": "训练记录 ID（来自 activities_query）"},
+        "km_splits": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "true=额外返回按 1 km 折算的分段（由已存圈数据按距离加权计算，"
+                "每个分段列出所用圈号与权重）。圈长不是 1 km（如 400 m 跑道）时用它，"
+                "不要自己拿全量圈做区间聚合。"
+            ),
+        },
+        "activity_ids": {
+            "type": "array",
+            "items": {"type": "integer", "minimum": 1},
+            "maxItems": 20,
+            "description": "批量模式：一次取多次训练的紧凑摘要（最多 20 个），避免逐条调用。",
+        },
     },
-    "required": ["activity_id"],
+    "required": [],
     "additionalProperties": False,
 }
 
@@ -141,7 +157,41 @@ def _activities_query(user_ctx: UserContext, max_items: int = 100, **kwargs: Any
 
 
 def _activity_detail(user_ctx: UserContext, max_items: int = 500, **kwargs: Any) -> dict[str, Any]:
+    batch = kwargs.get("activity_ids")
+    if batch:
+        # 批量模式：只回紧凑摘要，避免把 20 条完整详情塞进上下文。
+        ids = [int(value) for value in list(batch)[:20]]
+        with SessionLocal() as db:
+            service = get_activity_service()
+            items = []
+            for activity_id in ids:
+                try:
+                    activity = service.get(user_ctx.user_id, db, activity_id)
+                except Exception:  # noqa: BLE001 - 单条不存在不影响其余
+                    items.append({"id": activity_id, "status": "not_found"})
+                    continue
+                laps = activities_repo.list_laps(user_ctx.user_id, db, activity_id) or []
+                items.append({
+                    "id": activity.id,
+                    "status": "ok",
+                    "activity_type": activity.activity_type,
+                    "started_at": _iso_utc(activity.started_at),
+                    "distance_km": round(float(activity.distance_m) / 1000.0, 3),
+                    "duration_s": int(activity.duration_s),
+                    "avg_pace_s_per_km": (
+                        float(activity.avg_pace_s_per_km)
+                        if activity.avg_pace_s_per_km is not None else None),
+                    "avg_hr": activity.avg_hr,
+                    "lap_count": len(laps),
+                    "detail_status": ("substructures_available" if laps
+                                      else "no_laps_or_vendor_detail"),
+                })
+        return {"mode": "batch", "count": len(items), "items": items,
+                "meta": {"data_source": "database"}}
+
     activity_id = kwargs.get("activity_id")
+    if activity_id is None:
+        raise ValueError("activity_id 或 activity_ids 至少要给一个")
     db = SessionLocal()
     try:
         service = get_activity_service()
@@ -150,6 +200,18 @@ def _activity_detail(user_ctx: UserContext, max_items: int = 500, **kwargs: Any)
         sources = activities_repo.list_sources_of_activity(user_ctx.user_id, db, activity_id)
         laps = activities_repo.list_laps(user_ctx.user_id, db, activity_id) or []
         extras = activity.raw_extras or {}
+        km_splits_result = km_splits([
+            {
+                "lap_index": lap.lap_index,
+                "distance_m": float(lap.distance_m),
+                "duration_s": int(lap.duration_s),
+                "avg_pace_s_per_km": (
+                    float(lap.avg_pace_s_per_km) if lap.avg_pace_s_per_km is not None else None),
+                "avg_hr": lap.avg_hr,
+                "max_hr": lap.max_hr,
+            }
+            for lap in laps
+        ]) if kwargs.get("km_splits") else None
         return {
             "id": activity.id,
             "activity_type": activity.activity_type,
@@ -202,6 +264,7 @@ def _activity_detail(user_ctx: UserContext, max_items: int = 500, **kwargs: Any)
             ],
             "lap_count": len(laps),
             "laps_truncated": len(laps) > 100,
+            **({"km_splits": km_splits_result} if kwargs.get("km_splits") else {}),
             "detail_status": "substructures_available" if (
                 laps or extras.get("coros_lap_groups") or extras.get("coros_detail_metrics")
             ) else "no_laps_or_vendor_detail",
@@ -213,8 +276,23 @@ def _activity_detail(user_ctx: UserContext, max_items: int = 500, **kwargs: Any)
         db.close()
 
 
-def _activity_stream(user_ctx: UserContext, *, max_items: int, activity_id: int, stream_type: str,
-                     page_size: int = 50, after_index: int | None = None) -> dict[str, Any]:
+def _activity_stream(user_ctx: UserContext, *, max_items: int, activity_id: int,
+                     stream_type: str | None = None, page_size: int = 50,
+                     after_index: int | None = None, mode: str = "samples") -> dict[str, Any]:
+    if mode == "summary":
+        # 一次拿到所有（或指定）采样流的聚合，避免"看 4 种流调 4 次以上"。
+        with SessionLocal() as db:
+            activity = get_activity_service().get(user_ctx.user_id, db, activity_id)
+            items = activities_repo.stream_summaries(
+                user_ctx.user_id, db, activity_id, stream_type or None)
+        return {
+            "activity_id": activity_id, "started_at": _iso_utc(activity.started_at),
+            "mode": "summary", "status": "ok" if items else "no_samples",
+            "streams": items,
+            "note": "摘要模式不含逐点数据；需要某段明细再用 mode=samples 指定 stream_type",
+        }
+    if not stream_type:
+        raise ValueError("mode=samples 时必须给出 stream_type")
     with SessionLocal() as db:
         activity = get_activity_service().get(user_ctx.user_id, db, activity_id)
         points = activities_repo.page_stream(
@@ -305,13 +383,17 @@ def register_builtin_tools(registry: ToolRegistry) -> None:
 
     registry.register(ToolSpec(
         name="activity_stream", handler=_activity_stream, permission_scope="user:read",
-        description="按活动编号分页读取库内心率、步频、配速或海拔采样。空列表表示没有该采样，不代表零。",
+        description=("读取活动采样。mode=summary 一次返回所有流的次数/最小/最大/均值/时间跨度（推荐先看）；"
+                     "mode=samples 按 stream_type 分页读逐点数据。空列表表示没有该采样，不代表零。"),
         timeout_s=15.0, max_items=100,
         parameters={
-            "type": "object", "required": ["activity_id", "stream_type"],
+            "type": "object", "required": ["activity_id"],
             "properties": {
                 "activity_id": ACTIVITY_DETAIL_PARAMS["properties"]["activity_id"],
-                "stream_type": {"type": "string", "enum": ["hr", "cadence", "pace", "elev"]},
+                "mode": {"type": "string", "enum": ["samples", "summary"], "default": "samples",
+                         "description": "summary=一次返回所有采样流的聚合（推荐先看这个）"},
+                "stream_type": {"type": "string", "enum": ["hr", "cadence", "pace", "elev"],
+                                "description": "mode=samples 时必填；在 summary 模式下可选，用于过滤"},
                 "page_size": {"type": "integer", "minimum": 1, "maximum": 100},
                 "after_index": {"type": "integer", "minimum": 0},
             },

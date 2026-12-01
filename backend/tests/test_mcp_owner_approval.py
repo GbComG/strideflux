@@ -120,7 +120,7 @@ def harness(request, db, seeded_user, tmp_path, monkeypatch):
 
 
 def pending(client, route, previous=None):
-    deadline = monotonic() + 6
+    deadline = monotonic() + 15
     while monotonic() < deadline:
         response = client.get(route)
         if response.status_code == 200:

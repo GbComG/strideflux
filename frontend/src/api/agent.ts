@@ -159,10 +159,36 @@ export function createAgentConversation(signal?: AbortSignal): Promise<AgentConv
 }
 
 export function listAgentConversations(
-  options: { cursor?: string; signal?: AbortSignal } = {},
+  options: { cursor?: string; q?: string; signal?: AbortSignal } = {},
 ): Promise<AgentConversationPage> {
-  const query = options.cursor ? `?cursor=${encodeURIComponent(options.cursor)}` : '';
-  return request<AgentConversationPage>(`/agent/conversations${query}`, { signal: options.signal });
+  const query = new URLSearchParams();
+  if (options.cursor) query.set('cursor', options.cursor);
+  if (options.q) query.set('q', options.q);
+  const suffix = query.size ? `?${query}` : '';
+  return request<AgentConversationPage>(`/agent/conversations${suffix}`, { signal: options.signal });
+}
+
+export function renameAgentConversation(id: number, title: string): Promise<AgentConversation> {
+  return request<AgentConversation>(`/agent/conversations/${id}`, { method: 'PATCH', body: { title } });
+}
+
+export function deleteAgentConversation(id: number): Promise<void> {
+  return request<void>(`/agent/conversations/${id}`, { method: 'DELETE' });
+}
+
+export interface AgentBudget {
+  day_used: string;
+  day_limit: string;
+  day_reserved: string;
+  month_used: string;
+  month_limit: string;
+  month_reserved: string;
+  currency: string;
+  recent_requests: number;
+}
+
+export function getAgentBudget(options: { signal?: AbortSignal } = {}): Promise<AgentBudget> {
+  return request<AgentBudget>('/agent/budget', { signal: options.signal });
 }
 
 export function listAgentMessages(

@@ -54,7 +54,7 @@ class Settings(BaseSettings):
 
     # ---- 应用 ----
     APP_NAME: str = "RunnerData"
-    APP_VERSION: str = "1.5.0"
+    APP_VERSION: str = "1.5.1"
     APP_ENV: Literal["dev", "test", "prod"] = "dev"
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: str = "INFO"

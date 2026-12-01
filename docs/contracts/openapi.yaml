@@ -552,6 +552,67 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  # ---------------------------------------------------------------------------
+  # 日常只读能力包（一键授权）
+  # 实现：backend/app/services/capability_bundle.py + api/v1/sources.py
+  # 授权状态存于 user_settings.preferences_json['_capability_bundle']（不新增表、不改迁移）；
+  # 授权按 provider + tool + schema_hash 绑定，Schema 变化只重新确认变化部分；
+  # 撤销后立即回到逐项确认（OwnerFlow 逐次读取确认保持不变）。
+  # ---------------------------------------------------------------------------
+  /sources/capability-grants:
+    get:
+      tags: [sources]
+      summary: 查看日常只读能力授权范围与状态
+      responses:
+        '200':
+          description: 每个只读工具的授权状态（granted / pending_schema / schema_changed / not_granted）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  providers: { type: object }
+                  totals:
+                    type: object
+                    properties:
+                      tools: { type: integer }
+                      granted: { type: integer }
+                      pending: { type: integer }
+                      changed: { type: integer }
+    post:
+      tags: [sources]
+      summary: 授权日常数据与分析功能（只读能力包）
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                providers:
+                  type: array
+                  items: { type: string, enum: [garmin, coros] }
+      responses:
+        '200':
+          description: 授权后的完整清单
+          content:
+            application/json:
+              schema: { type: object }
+        '422':
+          description: 未知 Provider
+    delete:
+      tags: [sources]
+      summary: 撤销日常只读授权（可按 Provider 或全部）
+      parameters:
+        - { name: provider, in: query, required: false, schema: { type: string, enum: [garmin, coros] } }
+      responses:
+        '200':
+          description: 撤销后的完整清单
+          content:
+            application/json:
+              schema: { type: object }
+
   /sources/{id}/sync-jobs:
     get:
       tags: [sources]
@@ -577,6 +638,57 @@ paths:
   # start 校验实际回调地址，不一致直接 409。
   # 令牌仅在本机 DPAPI CurrentUser 中持久化，接口响应和错误体均不含令牌或授权码。
   # ---------------------------------------------------------------------------
+  /sources/coros/network:
+    get:
+      tags: [sources]
+      summary: 查看 COROS 出站网络设置与最终生效代理（含来源）
+      responses:
+        '200':
+          description: 模式、生效地址与来源（manual/env/system/direct）、系统代理、手动配置（不含密码）
+          content:
+            application/json:
+              schema: { type: object }
+    put:
+      tags: [sources]
+      summary: 保存 COROS 网络设置（手动代理的密码经 DPAPI 加密，不落明文）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { type: string, enum: [auto, direct, manual] }
+                proxy: { type: string }
+                username: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: 保存后的只读视图
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 代理地址格式不合法 }
+        '422': { description: 未知模式 }
+  /sources/coros/network/test:
+    post:
+      tags: [sources]
+      summary: 分阶段测试 COROS 网络（读配置 → 本地连接 → TLS → MCP）
+      responses:
+        '200':
+          description: |
+            逐阶段结果 + verdict。verdict=network_ok_auth_unknown 表示链路通但授权未知，
+            **不代表同步可用**。
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stages: { type: array, items: { type: object } }
+                  verdict: { type: string }
+                  note: { type: string }
+
   /sources/coros/oauth/start:
     post:
       tags: [sources]
@@ -723,6 +835,331 @@ paths:
               schema: { type: string, example: '/data/sources?coros=connected' }
             Cache-Control:
               schema: { type: string, example: no-store }
+
+  # ---------------------------------------------------------------------------
+  # DSH 驱动的 Agent 任务（实现：api/v1/agent.py + services/agent_facade.py）
+  # 旧编排器端点（/agent/chat 等）保留为降级路径；这里的状态全部来自运行时真实事件。
+  # ---------------------------------------------------------------------------
+  /agent/budget:
+    get:
+      tags: [agent]
+      summary: 当日/当月预算与最近用量
+      responses:
+        '200':
+          description: 预算摘要
+          content:
+            application/json:
+              schema: { type: object }
+  /agent/conversations/{conversation_id}:
+    patch:
+      tags: [agent]
+      summary: 重命名会话
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200':
+          description: 会话
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationOut' }
+        '404': { description: 会话不存在 }
+    delete:
+      tags: [agent]
+      summary: 删除会话及其消息
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: 已删除 }
+        '404': { description: 会话不存在 }
+
+  /agent/runs:
+    post:
+      tags: [agent]
+      summary: 启动一次 DSH Agent 任务（自主规划 + 多轮工具调用）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt: { type: string }
+                session_id: { type: string }
+                time_zone: { type: string }
+      responses:
+        '202':
+          description: 任务已受理（状态通过 events 订阅）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRun' }
+        '422': { description: prompt 为空或运行时不可用 }
+    get:
+      tags: [agent]
+      summary: 最近的 Agent 任务（含重启前的历史记录）
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 20 } }
+      responses:
+        '200':
+          description: 任务快照列表；重启时未结束的任务标记为 interrupted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AgentRun' }
+  /agent/runs/{run_id}:
+    get:
+      tags: [agent]
+      summary: 查询任务状态与已完成事件
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 任务快照
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRun' }
+        '404': { description: 任务不存在 }
+  /agent/runs/{run_id}/events:
+    get:
+      tags: [agent]
+      summary: 订阅执行事件（SSE，事件来自运行时真实事件）
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: text/event-stream；事件类型 run_started / plan_updated / tool_call_started / tool_call_completed / tool_call_failed / approval_required / approval_settled / approval_denied_automatic / answer / run_completed
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '404': { description: 任务不存在 }
+  /agent/runs/{run_id}/approvals/{request_id}:
+    post:
+      tags: [agent]
+      summary: 应答一次 Agent 审批请求（只覆盖本次操作，不累积授权）
+      description: |
+        运行时发来的 `approval/request` 只有一次性语义（allowed-once）。
+        审批理由里出现受保护位置时，后端会直接拒绝，不会把请求交给用户。
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+        - { name: request_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [allow, deny] }
+      responses:
+        '200':
+          description: 已提交决策
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request_id: { type: string }
+                  decision: { type: string }
+                  run_id: { type: string }
+        '404': { description: 审批请求不存在或已结束 }
+  /agent/permission:
+    get:
+      tags: [agent]
+      summary: 当前权限模式、授权范围与可选项
+      responses:
+        '200':
+          description: 当前模式映射到 DSH 原生 sandbox / approval
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mode: { type: string }
+                  preset: { type: string }
+                  sandbox: { type: string }
+                  approval: { type: string }
+                  label: { type: string }
+                  description: { type: string }
+                  modes: { type: array, items: { type: object } }
+                  workspace: { type: string }
+                  workspace_is_default: { type: boolean }
+                  pending_approvals: { type: array, items: { type: object } }
+                  restart_required: { type: boolean }
+                  approval_channel: { type: boolean }
+                  full_access_enabled: { type: boolean }
+    put:
+      tags: [agent]
+      summary: 切换权限模式（下一个任务生效）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { type: string, enum: [read_only, workspace_write, full_access] }
+                workspace:
+                  type: string
+                  description: 授权目录（绝对路径，必须已存在）；空字符串回到产品默认工作区
+      responses:
+        '200':
+          description: 已保存；restart_required 表示需要重建运行时
+          content:
+            application/json:
+              schema:
+                type: object
+        '400': { description: 未知模式，或完全授权档未发布（FULL_ACCESS_NOT_RELEASED） }
+        '422': { description: 未知模式 }
+  /agent/workspace/pick:
+    post:
+      tags: [agent]
+      summary: 打开 Windows 原生目录选择对话框（桌面本地调用）
+      responses:
+        '200':
+          description: 用户选定的目录（尚未保存，需再调用 PUT /agent/permission）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  path: { type: string }
+                  valid: { type: boolean }
+                  reason: { type: string, nullable: true }
+        '409': { description: 无交互会话 / 用户取消（PICKER_UNAVAILABLE / PICKER_CANCELLED） }
+  /agent/artifacts/open:
+    post:
+      tags: [agent]
+      summary: 在资源管理器中定位 Agent 产出的文件（仅限授权工作区内）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string }
+      responses:
+        '200':
+          description: 已打开
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  opened: { type: string }
+                  directory: { type: string }
+        '404': { description: 文件不存在 }
+        '422': { description: 目标不在授权工作区内，或不是文件 }
+
+  # ---------------------------------------------------------------------------
+  # 训练资产（实现：api/v1/training_assets.py + services/training_assets.py）
+  # 写入草稿由 Agent 经 MCP 工具完成；确认生效是唯一能把 confirmed_by_user 置真的入口。
+  # ---------------------------------------------------------------------------
+  /training/assets:
+    get:
+      tags: [training]
+      summary: 训练资产一览（计划/日志/复盘/身体指标）
+      responses:
+        '200':
+          description: 资产快照（不含正文）
+          content:
+            application/json:
+              schema: { type: object }
+  /training/plans/{plan_id}:
+    get:
+      tags: [training]
+      summary: 读取训练计划版本（默认最新）
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: 计划内容（含版本与确认状态）
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { description: 计划或版本不存在 }
+  /training/plans/{plan_id}/confirm:
+    post:
+      tags: [training]
+      summary: 确认计划版本生效（生成新的已确认版本）
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, effective_from]
+              properties:
+                version: { type: integer, minimum: 1 }
+                effective_from: { type: string, description: YYYY-MM-DD }
+                reason: { type: string }
+      responses:
+        '201':
+          description: 已生成确认版本
+          content:
+            application/json:
+              schema: { type: object }
+        '422': { description: 版本不存在或日期缺失 }
+  /training/logs/{month}:
+    get:
+      tags: [training]
+      summary: 读取某月训练日志
+      parameters:
+        - { name: month, in: path, required: true, schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' } }
+      responses:
+        '200':
+          description: 日志 Markdown
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { description: 该月没有日志 }
+
+  /training/reviews/{kind}:
+    get:
+      tags: [training]
+      summary: 列出某类复盘（weekly/monthly/cycle）
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [weekly, monthly, cycle] } }
+      responses:
+        '200':
+          description: 复盘标识列表
+          content:
+            application/json:
+              schema: { type: object }
+        '422': { description: 类型不合法 }
+  /training/reviews/{kind}/{review_id}:
+    get:
+      tags: [training]
+      summary: 读取复盘正文与结构化数据
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [weekly, monthly, cycle] } }
+        - { name: review_id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Markdown 正文 + payload
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { description: 复盘不存在 }
 
   /agent/chat:
     post:
@@ -2607,7 +3044,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     LlmNotConfigured:
-      description: 没有可用的模型连接配置（LLM_NOT_CONFIGURED），或该调用已登记（LLM_ATTEMPT_EXISTS）
+      description: 没有可用的模型连接配置（LLM_NOT_CONFIGURED）、模型已启用但未分配全局默认（LLM_ROUTE_MISSING），或该调用已登记（LLM_ATTEMPT_EXISTS）
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -2746,6 +3183,11 @@ components:
           title: Price Status
           type: string
           nullable: true
+          description: >-
+            available = 价格与预算上限都已确认；billing_unverified = 账单币种或计费时间无法确认；
+            budget_missing = 日/月预算上限未配置；fx_missing = 缺少经批准的汇率；
+            provider_mismatch / ambiguous / unknown 分别对应供应商不匹配、价目歧义、无匹配价目。
+            分时价目（如 DeepSeek 峰谷价）在窗口与币种都已核对时视为 available。
         price_message:
           title: Price Message
           type: string
@@ -3417,7 +3859,7 @@ components:
             calories: { type: integer, nullable: true }
             elevation_loss_m: { type: number, nullable: true }
             note: { type: string, nullable: true }
-            avg_cadence_spm: { type: integer, nullable: true }
+            avg_cadence_spm: { type: number, nullable: true, description: 步频原始值；展示层四舍五入为整数（138.6 → 139），API 不做截断 }
             avg_power_w: { type: number, nullable: true }
             avg_stride_m: { type: number, nullable: true }
             training_load:
@@ -3669,6 +4111,7 @@ components:
     HrZones:
       type: object
       properties:
+        # 默认按心率储备（HRR / Karvonen）；percent_max 仅为历史存储值，读取时按 HRR 计算。
         model: { type: string, enum: [percent_max, karvonen, lthr, manual] }
         zones:
           type: array
@@ -4034,6 +4477,19 @@ components:
           items: { $ref: '#/components/schemas/AgentVerificationItemOut' }
         message: { type: string, nullable: true, default: null }
 
+    AgentRun:
+      type: object
+      required: [run_id, session_id, status]
+      properties:
+        run_id: { type: string }
+        session_id: { type: string }
+        status: { type: string, enum: [running, completed, failed, cancelled, interrupted] }
+        finish_reason: { type: string, nullable: true }
+        final_text: { type: string }
+        error: { type: string, nullable: true }
+        events:
+          type: array
+          items: { type: object }
     AgentChatResponse:
       type: object
       required: [answer, model, rounds, verification]
@@ -5705,7 +6161,10 @@ components:
         hr_rest: { type: integer, nullable: true }
         hr_lthr: { type: integer, nullable: true, description: LTHR 模型所需乳酸阈心率 }
         timezone: { type: string, default: Asia/Shanghai, description: IANA 时区标识 }
-        hr_zone_model: { type: string, enum: [percent_max, karvonen, lthr, manual] }
+        hr_zone_model:
+          type: string
+          enum: [percent_max, karvonen, lthr, manual]
+          description: 默认 karvonen（HRR）；percent_max 为历史值，读取时按 HRR 计算，不再以最大心率百分比为基准
         hr_zones:
           type: array
           items:

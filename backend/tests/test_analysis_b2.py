@@ -66,15 +66,16 @@ def test_hr_series_weights_by_duration(client, db, seeded_user):
 
 
 def test_hr_zones_distribution_uses_profile_baseline(client, db, seeded_user):
-    db.add(UserProfile(user_id=1, hr_max=200, hr_zone_model="percent_max"))
+    # HRR：hr_max=200、hr_rest=50 → 储备 150；Z2=140–155、Z4=170–185（五区间 50–100%）。
+    db.add(UserProfile(user_id=1, hr_max=200, hr_rest=50, hr_zone_model="karvonen"))
     db.commit()
-    _add(db, day=2, distance_m=10000, duration_s=3600, avg_hr=120)  # Z2 (120–140)
-    _add(db, day=3, distance_m=5000, duration_s=1800, avg_hr=170)  # Z4 (160–180)
+    _add(db, day=2, distance_m=10000, duration_s=3600, avg_hr=145)  # Z2 (140–155)
+    _add(db, day=3, distance_m=5000, duration_s=1800, avg_hr=175)  # Z4 (170–185)
     _add(db, day=4, distance_m=5000, duration_s=1800, avg_hr=None)  # 无心率摘要
     response = client.get("/api/v1/analysis/hr-zones", params=RANGE)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["model"] == "percent_max"
+    assert body["model"] == "karvonen"
     assert body["sample_size"] == 2
     assert body["activity_count"] == 3
     zones = {zone["zone"]: zone for zone in body["zones"]}

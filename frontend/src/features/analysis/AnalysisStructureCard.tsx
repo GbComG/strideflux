@@ -1,6 +1,13 @@
 import type { ApiError } from '../../api/client';
 import type { AnalysisStructure } from '../../api/types';
-import { formatActivityType, formatCount, formatDistanceMeters, formatDuration, formatPace } from '../../lib/format';
+import {
+  formatActivityType,
+  formatCount,
+  formatDecimal,
+  formatDistanceMeters,
+  formatDuration,
+  formatPace,
+} from '../../lib/format';
 import Card from '../../components/Card';
 import EmptyState from '../../components/EmptyState';
 import Skeleton from '../../components/Skeleton';
@@ -37,7 +44,7 @@ export default function AnalysisStructureCard({ data, loading, error, onRetry }:
           <div key={item.activity_type}>
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-body text-ink">{formatActivityType(item.activity_type)}</span>
-              <span className="text-caption text-ink-secondary">{item.distance_share.toFixed(1)}%</span>
+              <span className="text-caption text-ink-secondary">{formatDecimal(item.distance_share, 1)}%</span>
             </div>
             <div className="mt-1 h-2 w-full rounded bg-neutral-soft">
               <div

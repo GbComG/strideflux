@@ -79,6 +79,9 @@ UNITS_UNVERIFIED = "UNITS_UNVERIFIED"
 TIMESTAMP_UNIT_UNVERIFIED = "TIMESTAMP_UNIT_UNVERIFIED"
 FIELD_MISSING = "FIELD_MISSING"
 FIELD_TYPE_INVALID = "FIELD_TYPE_INVALID"
+#: 该活动**确实没有距离**（室内/无位移，实测 Indoor Cycling 6:50）。
+#: 与"距离字段类型不对"分开：这是数据事实，不是数据损坏，也不能补 0 冒充。
+DISTANCE_UNAVAILABLE = "DISTANCE_UNAVAILABLE"
 SPORT_CODE_INVALID = "SPORT_CODE_INVALID"
 SPORT_CODE_UNKNOWN = "SPORT_CODE_UNKNOWN"
 VALUE_OUT_OF_RANGE = "VALUE_OUT_OF_RANGE"
@@ -295,6 +298,11 @@ class CorosMCPAdapter:
             enforce_requested_window=True,
         )
 
+    def client_call_activity_fit_file(self, token: str, label_id: str,
+                                      sport_type: int) -> tuple[bytes, object]:
+        """下载单次活动的 FIT 二进制（流数据通道；受厂商每日配额限制）。"""
+        return client.call_activity_fit_file(token, label_id, sport_type, production=self._production)
+
     # ------------------------------------------------------------------ 取数
     def fetch_sport_records(self, *, since: date, until: date, limit: int | None = None,
                             sport_type_codes: list[int] | None = None) -> FetchOutcome:
@@ -332,7 +340,15 @@ class CorosMCPAdapter:
             return FetchOutcome(
                 ok=True,
                 records=[{**row, "_records_response": body} for row in parsed.records],
-                http_meta={**meta.as_dict(), "gate": "ok", "format": spec.format},
+                http_meta={**meta.as_dict(), "gate": "ok", "format": spec.format,
+                           "empty": bool(parsed.header.get("empty")),
+                           "transport_attempts": client.last_transport_attempts(),
+                           # 逐条拒绝必须显式上报：不能静默少一条。
+                           "provider_rejected": [
+                               {"reason": f"COROS_{item['reason']}", "field": None,
+                                **({"observed": item["observed"]} if item.get("observed") is not None else {}),
+                                "index": item.get("index"), "day": item.get("day")}
+                               for item in parsed.rejected]},
                 truncated=len(parsed.records) >= effective_limit,
             )
         outcome = gate.parse_with_shape(body, spec)
@@ -359,7 +375,10 @@ class CorosMCPAdapter:
             try:
                 normalized.append(self._normalize_one(record))
             except _Rejected as exc:
-                rejected.append({"index": index, "reason": exc.reason, "field": exc.field})
+                entry = {"index": index, "reason": exc.reason, "field": exc.field}
+                if exc.observed is not None:
+                    entry["observed"] = exc.observed
+                rejected.append(entry)
         return NormalizeOutcome(ok=not rejected, records=normalized, rejected=rejected)
 
     def normalize(self, raw: dict) -> NormalizedRecord:
@@ -541,14 +560,27 @@ class CorosMCPAdapter:
         return fetched
 
     def enrich_activities(self, records: list[NormalizedRecord]) -> dict[str, int]:
-        """Fill optional substructures after SyncService filters and deduplicates records."""
+        """Fill optional substructures after SyncService filters and deduplicates records.
+
+        单次补充请求有条数上限（厂商侧限制），但**超过上限不等于不能补充**：
+        按上限分批处理，否则一次正常区间同步（实测 34 条）会一条详情都拿不到。
+        """
         tools = {tool: spec for tool in contract.ACTIVITY_TOOL_SCHEMA_HASHES
                  if (spec := contract.verified_activity_tool(tool, production=self._production)) is not None}
         if not records or not tools:
             return {}
-        if len(records) > contract.MAX_ENRICHMENT_ACTIVITIES:
-            return {"COROS_ENRICHMENT_WINDOW_TOO_LARGE": len(records)}
+        batch_size = max(1, int(contract.MAX_ENRICHMENT_ACTIVITIES))
+        failures: Counter[str] = Counter()
+        for start in range(0, len(records), batch_size):
+            chunk = records[start:start + batch_size]
+            for code, count in self._enrich_batch(chunk, tools).items():
+                failures[code] += count
+            if failures.keys() & {"AUTH_EXPIRED", "OWNER_APPROVAL_REQUIRED"}:
+                break
+        return dict(failures)
 
+    def _enrich_batch(self, records: list[NormalizedRecord],
+                      tools: dict[str, object]) -> dict[str, int]:
         refs = []
         for record in records:
             label, separator, sport = record.source_record_id.rpartition(":")
@@ -664,23 +696,48 @@ class CorosMCPAdapter:
         if not parsed.ok:
             raise AdapterError("Invalid COROS detail text", code=f"GATE_{parsed.error}")
         detail = parsed.detail
-        matches = {
-            "sport_name": record.title, "distance_m": record.distance_m,
-            "workout_time_s": record.duration_s, "avg_pace_s_per_km": record.avg_pace_s_per_km,
-            "avg_hr_bpm": record.avg_hr, "calories_kcal": record.calories,
-        }
-        if any(expected is not None and detail[key] != expected for key, expected in matches.items()):
-            raise AdapterError("COROS detail does not match summary", code="COROS_DETAIL_MISMATCH")
+        # 厂商对同一指标在"列表摘要"和"详情卡片"里做了不同的四舍五入
+        # （实测 997 m vs 1000 m、282 s/km vs 283 s/km），所以距离/配速用容差；
+        # 心率与热量是精确测量，不容许偏差。差异超限仍然 fail-closed。
+        problems: list[str] = []
+        if record.title is not None and detail["sport_name"] != record.title:
+            problems.append("sport_name")
+        if record.distance_m is not None and detail["distance_m"] is not None:
+            tolerance = max(50.0, float(record.distance_m) * 0.02)
+            if abs(float(record.distance_m) - detail["distance_m"]) > tolerance:
+                problems.append("distance_m")
+        if record.duration_s is not None and detail["workout_time_s"] is not None:
+            candidates = [detail["workout_time_s"], detail["total_time_s"]]
+            if all(abs(record.duration_s - value) > 60 for value in candidates if value is not None):
+                problems.append("workout_time_s")
+        if record.avg_pace_s_per_km is not None and detail["avg_pace_s_per_km"] is not None:
+            if abs(record.avg_pace_s_per_km - detail["avg_pace_s_per_km"]) > 5:
+                problems.append("avg_pace_s_per_km")
+        if record.avg_hr is not None and detail["avg_hr_bpm"] is not None:
+            if record.avg_hr != detail["avg_hr_bpm"]:
+                problems.append("avg_hr_bpm")
+        if record.calories is not None and detail["calories_kcal"] is not None:
+            if abs(record.calories - detail["calories_kcal"]) > 2:
+                problems.append("calories_kcal")
+        if problems:
+            raise AdapterError(
+                f"COROS detail does not match summary: {','.join(problems)}",
+                code="COROS_DETAIL_MISMATCH")
         avg_hr, hr_issue = parse_hr_bpm(detail["avg_hr_bpm"], "avg_hr")
-        if detail["avg_pace_s_per_km"] <= 0:
+        # 骑行等卡片只有速度、没有配速：不能因为缺配速就判失败，也不能拿速度冒充配速。
+        if detail["avg_pace_s_per_km"] is not None and detail["avg_pace_s_per_km"] <= 0:
             raise AdapterError("Invalid COROS detail pace", code="COROS_DETAIL_PACE_INVALID")
         if detail["avg_hr_bpm"] and hr_issue:
             raise AdapterError("Invalid COROS detail heart rate", code="COROS_DETAIL_HR_INVALID")
 
-        record.avg_hr = avg_hr if detail["avg_hr_bpm"] else record.avg_hr
-        record.avg_pace_s_per_km = detail["avg_pace_s_per_km"]
+        # 摘要值是"规范值"：详情只补摘要没有的指标，不覆盖已确认的核心字段。
+        if record.avg_hr is None and detail["avg_hr_bpm"]:
+            record.avg_hr = avg_hr
+        if record.avg_pace_s_per_km is None and detail["avg_pace_s_per_km"] is not None:
+            record.avg_pace_s_per_km = detail["avg_pace_s_per_km"]
+        if record.calories is None and detail["calories_kcal"] is not None:
+            record.calories = detail["calories_kcal"]
         record.best_pace_s_per_km = detail["best_kilometer_s_per_km"] or None
-        record.calories = detail["calories_kcal"]
         record.elevation_gain_m = detail["elevation_gain_m"]
         record.elevation_loss_m = detail["elevation_loss_m"]
         record.avg_cadence_spm = detail["avg_cadence_spm"] or None
@@ -688,10 +745,21 @@ class CorosMCPAdapter:
         record.avg_power_w = detail["avg_power_w"] or None
         record.training_load = detail["training_load"]
         record.raw_extras["coros_detail_metrics"] = {
-            key: detail[key] for key in (
-                "moving_avg_pace_s_per_km", "aerobic_te", "anaerobic_te",
-                "training_focus", "performance",
-            ) if detail[key] is not None and (key != "moving_avg_pace_s_per_km" or detail[key] > 0)
+            "detail_distance_m": detail["distance_m"],
+            "detail_workout_time_s": detail["workout_time_s"],
+            "detail_total_time_s": detail["total_time_s"],
+            "detail_avg_pace_s_per_km": detail["avg_pace_s_per_km"],
+            "detail_avg_hr_bpm": detail["avg_hr_bpm"],
+            "detail_calories_kcal": detail["calories_kcal"],
+            **{
+                key: detail[key] for key in (
+                    "moving_avg_pace_s_per_km", "adjusted_pace_s_per_km",
+                    "avg_speed_kph", "moving_avg_speed_kph", "max_speed_kph",
+                    "aerobic_te", "anaerobic_te", "training_focus", "performance",
+                    "perceived_effort", "workout_total_consistent",
+                ) if detail[key] is not None
+                and (not key.endswith("pace_s_per_km") or detail[key] > 0)
+            },
         }
         record.source_payload["detail"] = body
 
@@ -712,6 +780,20 @@ class CorosMCPAdapter:
             if name in groups or (name == "full" and len(group["laps"]) != 1):
                 raise NormalizationError("Ambiguous COROS lap group", field_name="laps")
             rows = group["laps"]
+            # 圈次合计必须与活动摘要距离吻合（同一活动不同粒度的聚合，实测都等于总距离）。
+            # 时间型圈（distance=0）无法求和比对，但也不允许超过活动距离。
+            if record.distance_m:
+                tolerance = max(50.0, float(record.distance_m) * 0.02)
+                total = float(group["distance_sum_m"])
+                if any(row["distance_m"] > 0 for row in rows):
+                    if abs(total - float(record.distance_m)) > tolerance:
+                        raise AdapterError(
+                            f"COROS lap distance does not match activity "
+                            f"({total} vs {record.distance_m})",
+                            code="COROS_LAP_DISTANCE_MISMATCH")
+                elif total > float(record.distance_m) + tolerance:
+                    raise AdapterError("COROS lap distance exceeds activity",
+                                       code="COROS_LAP_DISTANCE_MISMATCH")
             groups[name] = [{**row, "avg_hr": row["avg_hr_bpm"], "max_hr": row["max_hr_bpm"]}
                             for row in rows]
             expanded[name] = [
@@ -721,17 +803,50 @@ class CorosMCPAdapter:
             ]
 
         payload = record.source_payload
-        enriched = self.normalize_activity(payload["summary"], lap_groups=groups,
+        # 时间型圈（distance=0）无法成为"规范圈"：规范模型必须有距离与配速。
+        # 这类分组只保留在来源原始 JSON 里并留下告警，绝不编造距离去凑数。
+        canonical: dict[str, list[dict]] = {}
+        for name, rows in groups.items():
+            if all(row["distance_m"] > 0 and row["avg_pace_s_per_km"] is not None for row in rows):
+                canonical[name] = rows
+            else:
+                record.warnings.append(f"圈分组 {name} 含无距离的计时圈，仅保留原始数据")
+        non_canonical = [name for name in groups if name not in canonical]
+        enriched = self.normalize_activity(payload["summary"], lap_groups=canonical,
                                            canonical_laps=True, source_payload=payload)
-        if "full" in enriched.lap_groups:
-            enriched.lap_group_primary = "full"
-            enriched.laps = enriched.lap_groups["full"]
-            if enriched.laps[0].max_hr is not None:
-                record.max_hr = enriched.laps[0].max_hr
+        if enriched.lap_groups:
+            # 通用 activity_laps 只存一组：优先最接近 1 km 的分段（"逐圈"通常指公里分段），
+            # 没有公里级分段时退到单圈距离最小且至少 2 圈的组，最后才用 full（整段一圈）。
+            candidates = [
+                (key, rows) for key, rows in enriched.lap_groups.items()
+                if key != "full" and len(rows) >= 2
+            ]
+
+            def distance_of(name: str) -> float:
+                head = name.split("__")[0].rstrip("m")
+                try:
+                    return float(head)
+                except ValueError:
+                    return float("inf")
+
+            if candidates:
+                primary, rows = min(candidates, key=lambda item: (abs(distance_of(item[0]) - 1000.0),
+                                                                  distance_of(item[0])))
+            elif "full" in enriched.lap_groups:
+                primary, rows = "full", enriched.lap_groups["full"]
+            else:
+                primary, rows = next(iter(enriched.lap_groups.items()))
+            enriched.lap_group_primary = primary
+            enriched.laps = rows
+            if primary == "full" and rows and rows[0].max_hr is not None:
+                record.max_hr = rows[0].max_hr
 
         record.laps = enriched.laps
         record.lap_groups = enriched.lap_groups
         record.lap_group_primary = enriched.lap_group_primary
+        record.raw_extras["coros_lap_groups_raw"] = {
+            name: len(rows) for name, rows in groups.items()}
+        record.raw_extras["coros_lap_groups_non_canonical"] = non_canonical
         record.lap_group_extras = {
             name: [{**extra, **extended} for extra, extended in zip(extras, expanded[name], strict=True)]
             for name, extras in enriched.lap_group_extras.items()
@@ -764,7 +879,7 @@ class CorosMCPAdapter:
             raise _Rejected(SPORT_CODE_INVALID, field="sport_type")
         category, status = sport_category(sport_raw)
         if status == "UNKNOWN_CODE":
-            raise _Rejected(SPORT_CODE_UNKNOWN, field="sport_type")
+            raise _Rejected(SPORT_CODE_UNKNOWN, field="sport_type", observed=sport_raw)
         if category is None:
             raise _Rejected(SPORT_CODE_INVALID, field="sport_type")
 
@@ -912,6 +1027,8 @@ class CorosMCPAdapter:
         return base
 
     def _to_meters(self, raw: object) -> float:
+        if raw is None:
+            raise _Rejected(DISTANCE_UNAVAILABLE, field="distance")
         unit = self._policy.distance_unit
         if unit == "UNVERIFIED":
             raise _Rejected(UNITS_UNVERIFIED, field="distance")
@@ -925,12 +1042,19 @@ class CorosMCPAdapter:
 
 
 class _Rejected(Exception):
-    """内部：单条记录被拒绝（不携带任何原始取值）。"""
+    """内部：单条记录被拒绝。
 
-    def __init__(self, reason: str, field: str | None = None) -> None:
+    ``observed`` 只用于**可诊断的枚举/数值**（运动码、越界数值），
+    不含位置、坐标、LabelId 等任何个人或原始正文；否则未来再出现未收录运动码时，
+    我们连"缺的是哪个码"都不知道（2026-08 实测：3 条 Basketball 因 1002 未收录被丢）。
+    """
+
+    def __init__(self, reason: str, field: str | None = None,
+                 observed: object | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
         self.field = field
+        self.observed = observed
 
 
 def get_coros_adapter(**kwargs) -> CorosMCPAdapter:

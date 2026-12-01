@@ -182,6 +182,8 @@ const analysis = {
   thresholdCard: {
     hMin: '{hours} 小时 {minutes} 分',
     min: '{minutes} 分',
+    minutesSeconds: '{minutes} 分 {seconds} 秒',
+    axisMinutes: '分钟',
     notAssessable: '不可评估',
     perSampleMeasured: '逐采样实测',
     avgHrApproximation: '均心近似',

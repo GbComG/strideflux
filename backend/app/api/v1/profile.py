@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from app.api.v1.deps import CurrentUser, DbSession
 from app.repository import users as users_repo
 from app.schemas.user import HrZone, ProfileIn, ProfileOut
+from app.services.hr_zones import DEFAULT_HR_ZONE_MODEL, zone_model
 
 router = APIRouter(tags=["profile"])
 
@@ -24,7 +25,7 @@ def _to_out(row) -> ProfileOut:
         hr_rest=row.hr_rest if row else None,
         hr_lthr=row.hr_lthr if row else None,
         timezone=row.timezone if row else "Asia/Shanghai",
-        hr_zone_model=row.hr_zone_model if row else "percent_max",
+        hr_zone_model=zone_model(row) if row else DEFAULT_HR_ZONE_MODEL,
         hr_zones=zones,
         preferred_units=row.preferred_units if row else "metric",
         week_start=row.week_start if row else 1,

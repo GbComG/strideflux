@@ -23,7 +23,7 @@ describe('MetricHeroCard', () => {
 
   it('有活动时展示真实周跑量与七日柱图', () => {
     render(<MetricHeroCard summary={summaryFixture} slots={slots} loading={false} error={null} onRetry={() => {}} />);
-    expect(screen.getByText('13.0')).toBeInTheDocument();
+    expect(screen.getByText('13.00')).toBeInTheDocument();
     expect(screen.getByTestId('week-bar-chart')).toBeInTheDocument();
   });
 });

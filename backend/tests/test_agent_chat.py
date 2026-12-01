@@ -320,24 +320,18 @@ def test_model_cannot_override_user_id_or_schema(db, seeded_user, llm_env):
 
 def test_tool_calls_are_capped_and_truncation_is_reported(db, seeded_user, llm_env):
     _seed_runs(db)
-    gateway = FakeGateway(
-        [
-            _response(
-                tool_calls=[
-                    _tool_call("stats_compute", {"metric": "summary", **CUSTOM_RANGE}, "c1"),
-                    _tool_call("activities_query", {"page_size": 5}, "c2"),
-                    _tool_call("activities_query", {"page_size": 20}, "c3"),
-                ]
-            ),
-            _text_answer("已按上限执行两个只读工具。"),
-        ]
-    )
+    requests = [
+        _tool_call("activities_query", {"page_size": index + 1}, f"c{index}")
+        for index in range(MAX_TOOL_CALLS + 1)
+    ]
+    gateway = FakeGateway([_response(tool_calls=requests), _text_answer("已按上限执行只读工具。")])
     result = AgentOrchestrator(gateway=gateway).chat(
         user_ctx=UserContext(1), db=db, message="总结最近训练"
     )
 
     assert len(result.tool_calls) == MAX_TOOL_CALLS
     assert result.truncated_tool_calls == 1
+    # 上限用尽后，收口轮必须把 tools 关掉，避免模型继续请求工具。
     assert gateway.calls[1]["tools"] is None
 
 
@@ -374,9 +368,11 @@ def test_second_decision_cannot_exceed_total_cap(db, seeded_user, llm_env):
 
     assert result.answer == "第一条记录为 5.00 km。"
     assert result.verification.status == "verified"
-    assert len(result.tool_calls) == MAX_TOOL_CALLS
-    assert result.rounds == MAX_MODEL_ROUNDS + 1
-    assert gateway.calls[-1]["tools"] is None
+    assert [trace.name for trace in result.tool_calls] == ["activities_query", "activity_detail"]
+    # 模型在第三轮给出最终回答，就应当在第三轮结束，而不是硬跑满轮数上限。
+    assert result.rounds == 3
+    # 上限未用尽时每轮都应继续提供工具（模型自己决定收口），tools=None 只属于截断场景。
+    assert all(call["tools"] is not None for call in gateway.calls)
 
 
 def test_dsml_markup_is_not_returned_as_answer(db, seeded_user, llm_env):

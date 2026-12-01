@@ -13,7 +13,7 @@ def test_profile_roundtrip_contract_shape(client, seeded_user):
     ):
         assert field in body, field
     assert body["timezone"] == "Asia/Shanghai"
-    assert body["hr_zone_model"] == "percent_max"
+    assert body["hr_zone_model"] == "karvonen"  # 默认按心率储备（HRR）计算
 
     updated = client.put(
         "/api/v1/profile/me",
@@ -25,7 +25,7 @@ def test_profile_roundtrip_contract_shape(client, seeded_user):
             "hr_max": 190,
             "hr_rest": 52,
             "timezone": "Asia/Shanghai",
-            "hr_zone_model": "percent_max",
+            "hr_zone_model": "karvonen",
             "preferred_units": "metric",
             "week_start": 1,
             "exclude_simulated": True,

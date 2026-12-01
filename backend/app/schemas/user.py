@@ -25,7 +25,7 @@ class ProfileIn(BaseModel):
     hr_rest: int | None = Field(default=None, ge=25, le=150)
     hr_lthr: int | None = Field(default=None, ge=60, le=260)
     timezone: str = Field(default="Asia/Shanghai", max_length=64)
-    hr_zone_model: HrZoneModel = "percent_max"
+    hr_zone_model: HrZoneModel = "karvonen"
     hr_zones: list[HrZone] | None = None
     preferred_units: Literal["metric", "imperial"] = "metric"
     week_start: int = Field(default=1, ge=0, le=6)

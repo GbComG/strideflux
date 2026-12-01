@@ -62,6 +62,49 @@ def list_sync_jobs(user_id: int, db: Session, data_source_id: int | None = None,
     return list(db.scalars(stmt))
 
 
+def last_success_until(
+    user_id: int, db: Session, data_source_id: int, *, limit: int = 20,
+) -> datetime | None:
+    """该数据源已确认覆盖的时间上界（= 所有完整成功任务的 ``requested_until`` 最大值）。
+
+    只认 ``succeeded``：``partial`` / ``failed`` 的窗口里还有没落库的数据，
+    用它当水位会把那批数据永久跳过（任务书 §7.2/§7.3）。``cancelled`` 同理不认。
+
+    必须按 **窗口右端** 而不是"任务创建时间"取最大值（2026-12-01 修正）：
+    补历史时创建的是很早的窗口，按创建时间取会把水位**拉回半年前**，
+    日常增量于是每天重跑整段历史——实测补录 2024-12/2025-09 之后，
+    按创建时间取值会把水位退回 2026-04。
+    """
+    stmt = (
+        select(SyncJob.requested_until, SyncJob.status, SyncJob.checkpoint)
+        .where(
+            SyncJob.user_id == user_id,
+            SyncJob.data_source_id == data_source_id,
+            SyncJob.status.in_(("succeeded", "partial")),
+            SyncJob.requested_until.is_not(None),
+        )
+        .order_by(SyncJob.requested_until.desc(), SyncJob.id.desc())
+        .limit(limit)
+    )
+    for until, status, checkpoint in db.execute(stmt):
+        if not isinstance(until, datetime):
+            continue
+        if status == "succeeded":
+            return until
+        # partial 只在「活动阶段已覆盖完整」时才可作为水位：
+        # 训练指标等下游阶段失败不代表活动数据缺失，卡住水位会让每次同步重跑整个回看窗口。
+        payload = checkpoint if isinstance(checkpoint, dict) else {}
+        coverage = payload.get("coverage")
+        if isinstance(coverage, dict) and coverage.get("truncated"):
+            # 命中来源条数上限的任务：取数**不完整**，绝不能用它的窗口当水位，
+            # 否则被截断掉的活动再也不会被取回（静默丢数据）。
+            continue
+        stages = payload.get("stages")
+        if isinstance(stages, dict) and stages.get("activities") == "complete":
+            return until
+    return None
+
+
 def mark_job_running(user_id: int, db: Session, job: SyncJob) -> SyncJob:
     job.status = "running"
     job.started_at = datetime.now(UTC).replace(tzinfo=None)

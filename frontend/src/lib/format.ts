@@ -46,7 +46,59 @@ export function formatTimeZoneLabel(resolution: TimeZoneResolution): string {
 
 export function formatDistanceMeters(meters: number | null | undefined): string {
   if (meters === null || meters === undefined || !Number.isFinite(meters)) return EMPTY_VALUE;
-  return (meters / 1000).toFixed(1);
+  // 距离统一 2 位小数（km），不足补零：0.8 km → "0.80"。
+  return formatDecimal(meters / 1000, 2);
+}
+
+/**
+ * 十进制四舍五入（half-up）定点格式化，全站唯一的数值展示入口。
+ *
+ * - 舍入规则明确：按 double 的十进制定点展开做 half-up，不用二进制近似决定进位
+ *   （避免 `(1.005).toFixed(2) === "1.00"` 这类平台差异）；
+ * - 固定小数位补零；整数不显示无意义小数；
+ * - 空值/缺失值返回 EMPTY_VALUE，绝不静默变成 0；NaN/Infinity 同样返回 EMPTY_VALUE；
+ * - 只影响展示，不修改原始数据（调用方仍持有未舍入的原值）。
+ */
+export function formatDecimal(value: number | null | undefined, digits: 0 | 1 | 2 | 3): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return EMPTY_VALUE;
+  // 量级过大时 toFixed 会退回指数记法（"1e+21"），无法做十进制定点；这类值不是读数，明确返回空值。
+  if (Math.abs(value) >= 1e21) return EMPTY_VALUE;
+  const negative = value < 0;
+  const abs = Math.abs(value);
+  // 取足够长的定点展开：double 的有效十进制位数约 17 位，多留 25 位用于判断进位。
+  const fixed = abs.toFixed(digits + 25);
+  const [whole, fraction = ''] = fixed.split('.');
+  const kept = fraction.slice(0, digits).padEnd(digits, '0');
+  const next = fraction.charAt(digits) || '0';
+  let scaled = BigInt(`${whole}${kept}` || '0');
+  if (next >= '5') scaled += 1n;
+  const text = scaled.toString().padStart(digits + 1, '0');
+  const integerPart = text.slice(0, text.length - digits) || '0';
+  const fractionPart = digits > 0 ? `.${text.slice(text.length - digits)}` : '';
+  const sign = negative && (integerPart !== '0' || fractionPart.replace('.', '').replace(/0/g, '') !== '')
+    ? '-'
+    : '';
+  return `${sign}${integerPart}${fractionPart}`;
+}
+
+/** 训练负荷：整数，四舍五入（56.841018 → "57"）。 */
+export function formatTrainingLoad(value: number | null | undefined): string {
+  return formatDecimal(value, 0);
+}
+
+/** 步频：整数 spm，四舍五入（138.6 → "139"）。 */
+export function formatCadence(value: number | null | undefined): string {
+  return formatDecimal(value, 0);
+}
+
+/** 有氧/无氧训练效果：1 位小数，不足补零（2.400000095 → "2.4"）。 */
+export function formatTrainingEffect(value: number | null | undefined): string {
+  return formatDecimal(value, 1);
+}
+
+/** 平均步幅：2 位小数，不足补零（1.263599975 → "1.26"）。 */
+export function formatStrideMeters(value: number | null | undefined): string {
+  return formatDecimal(value, 2);
 }
 
 export function formatPace(secondsPerKm: number | null | undefined): string {
@@ -70,17 +122,15 @@ export function formatDuration(seconds: number | null | undefined): string {
 
 export function formatPercent(ratio: number | null | undefined): string {
   if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) return EMPTY_VALUE;
-  return `${Math.round(ratio * 100)}%`;
+  return `${formatDecimal(ratio * 100, 0)}%`;
 }
 
 export function formatHeartRate(bpm: number | null | undefined): string {
-  if (bpm === null || bpm === undefined || !Number.isFinite(bpm)) return EMPTY_VALUE;
-  return String(Math.round(bpm));
+  return formatDecimal(bpm, 0);
 }
 
 export function formatCount(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return EMPTY_VALUE;
-  return String(Math.round(value));
+  return formatDecimal(value, 0);
 }
 
 /** 把 FastAPI detail（数组/对象/字符串）收敛为可读摘要；不把原始结构直接塞给页面。 */

@@ -20,6 +20,12 @@ def has_profiles(user_id: int, db: Session) -> bool:
     return bool(db.scalar(select(exists().where(ModelProfile.user_id == user_id))))
 
 
+def has_enabled_profile(user_id: int, db: Session) -> bool:
+    return bool(db.scalar(select(exists().where(
+        ModelProfile.user_id == user_id, ModelProfile.enabled.is_(True),
+    ))))
+
+
 def get_profile(user_id: int, db: Session, profile_id: int) -> ModelProfile | None:
     return db.scalar(select(ModelProfile).where(ModelProfile.user_id == user_id, ModelProfile.id == profile_id))
 

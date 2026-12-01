@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import PlanConfirmCard from '../features/training/PlanConfirmCard';
+import ReviewsCard from '../features/training/ReviewsCard';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { request } from '../api/client';
 import Card from '../components/Card';
@@ -53,6 +55,8 @@ export function TrainingPlansPage() {
 
   return (
     <div>
+      <PlanConfirmCard />
+      <ReviewsCard />
       <PageHeader
         eyebrow={t('trainingPlans.eyebrow')}
         title={t('trainingPlans.title')}

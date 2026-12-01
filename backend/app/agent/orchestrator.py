@@ -52,8 +52,11 @@ from app.tools.registry import ToolRegistry, get_tool_registry
 
 logger = get_logger("runnerdata.agent.orchestrator")
 
-MAX_TOOL_CALLS = 2
-MAX_MODEL_ROUNDS = 2
+#: 复杂训练问题（本周总结 + 单次长距离点评）需要 3–5 次工具调用；2 次的老上限会截断计划，
+#: 收口轮在 tools=None 下拿不到内容，最终被压成“模型返回的回答无法使用”（真实故障根因）。
+#: 这里放宽到 8，仍由步数/预算双重封顶，不会无限循环。
+MAX_TOOL_CALLS = 8
+MAX_MODEL_ROUNDS = 8
 MAX_TOOL_RESULT_CHARS = 12_000
 DEFAULT_TIMEZONE = "Asia/Shanghai"
 MAX_MEMORY_SUGGESTIONS = 3
@@ -450,7 +453,15 @@ class AgentOrchestrator:
             if not requested:
                 answer = _clean_answer(decision.content)
                 if not answer:
-                    raise LlmBadResponseError("模型未返回最终回答内容")
+                    if getattr(decision, "finish_reason", None) == "length":
+                        raise LlmBadResponseError("模型输出被长度上限截断，未能给出最终回答")
+                    if getattr(decision, "tool_calls", None):
+                        raise LlmBadResponseError(
+                            "工具调用次数已达上限，模型仍在请求工具（请缩小问题范围或提高工具预算）"
+                        )
+                    raise LlmBadResponseError(
+                        f"模型未返回可用回答（finish_reason={getattr(decision, 'finish_reason', None) or 'unknown'}）"
+                    )
                 verified_answer, verification = verify_final_answer(answer, evidence)
                 return AgentChatResult(
                     answer=_with_data_scope(verified_answer, evidence),
@@ -507,7 +518,16 @@ class AgentOrchestrator:
         )
         answer = _clean_answer(final.content)
         if not answer:
-            raise LlmBadResponseError("模型未返回最终回答内容")
+            # 分阶段诊断：不再把所有情况压成同一句话。
+            if getattr(final, "finish_reason", None) == "length":
+                raise LlmBadResponseError("模型输出被长度上限截断，未能给出最终回答")
+            if getattr(final, "tool_calls", None):
+                raise LlmBadResponseError(
+                    "工具调用次数已达上限，模型仍在请求工具（请缩小问题范围或提高工具预算）"
+                )
+            raise LlmBadResponseError(
+                f"模型未返回可用回答（finish_reason={getattr(final, 'finish_reason', None) or 'unknown'}）"
+            )
         verified_answer, verification = verify_final_answer(answer, evidence)
         return AgentChatResult(
             answer=_with_data_scope(verified_answer, evidence),

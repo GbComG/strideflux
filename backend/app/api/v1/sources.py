@@ -25,12 +25,14 @@ from sqlalchemy.exc import IntegrityError
 from app.adapters import coros_mcp_client
 from app.adapters.base import AdapterError, ConnectionResult
 from app.api.v1.deps import CurrentUser, DbSession
+from app.core.data_root import resolve_data_root
 from app.core.db import SessionLocal
 from app.core.errors import AppError, ConflictError, NotImplementedFeatureError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.models.source import SOURCE_TYPES, DataSource
 from app.repository import sync as sync_repo
 from app.services.analysis import resolve_user_timezone
+from app.services import sync_diagnostics
 from app.services.coros_oauth import CALLBACK_PATH, CorosOAuthError, CorosOAuthService, get_coros_oauth_service
 from app.services.source_adapter import (
     SYNCABLE_SOURCE_TYPES,
@@ -40,6 +42,7 @@ from app.services.source_adapter import (
 )
 from app.services.garmin_sidecar import MANAGED
 from app.services.mcp_owner_approval import OwnerFlow, OwnerFlows, active_flow
+from app.services import capability_bundle
 from app.services.sync import SyncRequest, get_sync_service
 
 router = APIRouter(tags=["sources"])
@@ -95,6 +98,11 @@ async def decide_sync_approval(source_id: int, flow_id: UUID, request: Request, 
     flow = _desktop_owner_flows(request).get(flow_id.hex, user.user_id, source_id)
     flow.decide(payload.challenge_id.hex, payload.decision,
                 payload.model_dump(exclude={"challenge_id", "decision"}))
+    if payload.decision == "approve":
+        # 人工确认一次 → 记录该工具的 Schema 指纹，同工具同 Schema 此后静默。
+        binding = payload.model_dump(exclude={"challenge_id", "decision"})
+        with SessionLocal() as session:
+            capability_bundle.observe(user.user_id, session, binding)
     return flow.snapshot()
 
 
@@ -107,6 +115,132 @@ def cancel_sync_approval(source_id: int, flow_id: UUID, request: Request, user: 
         raise ConflictError("暂未受理取消，请重试", code="MCP_CANCEL_ADMISSION_BUSY", detail={"retryable": True})
     if not accepted:
         raise ConflictError("同步已进入收尾阶段", code="MCP_SYNC_ALREADY_FINISHING")
+
+
+class CapabilityGrantIn(BaseModel):
+    providers: list[Literal["garmin", "coros"]] | None = None
+
+
+@router.get("/sources/capability-grants", summary="查看日常只读能力授权范围")
+def list_capability_grants(user: CurrentUser, db: DbSession) -> dict:
+    """列出每个只读工具的授权状态（已授权 / 待首次确认 / Schema 已变化）。
+
+    注意：该路由必须注册在 `/sources/{source_id}` 之前，否则会被当成 source_id 解析。
+    """
+    return capability_bundle.describe(user.user_id, db)
+
+
+@router.post("/sources/capability-grants", summary="授权日常数据与分析功能（只读能力包）")
+def grant_capability_grants(user: CurrentUser, db: DbSession,
+                            body: CapabilityGrantIn | None = Body(default=None)) -> dict:
+    """一次授权覆盖当前登记的全部日常只读能力；之后同类读取不再逐项弹窗。"""
+    try:
+        return capability_bundle.grant(user.user_id, db, body.providers if body else None)
+    except ValueError as exc:
+        raise ValidationAppError(str(exc)) from exc
+
+
+@router.delete("/sources/capability-grants", summary="撤销日常只读授权（可只撤一个 Provider）")
+def revoke_capability_grants(user: CurrentUser, db: DbSession,
+                             provider: Literal["garmin", "coros"] | None = Query(default=None)) -> dict:
+    return capability_bundle.revoke(user.user_id, db, provider)
+
+
+# ---------------------------------------------------------------------------
+# COROS 网络设置（产品化：不再要求用户改环境变量）
+# ---------------------------------------------------------------------------
+
+class CorosNetworkIn(BaseModel):
+    mode: Literal["auto", "direct", "manual"]
+    proxy: str | None = None
+    username: str | None = None
+    password: str | None = None
+
+
+@router.get("/sources/coros/network", summary="查看 COROS 出站网络设置与生效代理")
+def get_coros_network() -> dict:
+    from app.services import coros_network
+
+    return coros_network.describe(resolve_data_root())
+
+
+@router.put("/sources/coros/network", summary="保存 COROS 网络设置（密码经 DPAPI 加密）")
+def put_coros_network(payload: CorosNetworkIn) -> dict:
+    from app.services import coros_network
+
+    try:
+        return coros_network.save_config(resolve_data_root(), payload.model_dump())
+    except coros_network.NetworkConfigError as exc:
+        raise ValidationAppError(str(exc)) from exc
+
+
+def _stage(name: str, ok: bool, detail: str, **extra) -> dict:
+    return {"stage": name, "ok": ok, "detail": detail, **extra}
+
+
+@router.post("/sources/coros/network/test",
+             summary="分阶段测试 COROS 网络（不把代理连通性当成同步成功）")
+def test_coros_network() -> dict:
+    """五阶段里本轮能确定做三段：读配置 / 本地连接 / TLS 握手。
+
+    第 4、5 段（MCP 服务、业务请求）需要有效令牌，未授权就明确返回 skipped，
+    **绝不**因为前几段通过就说"同步可用"。
+    """
+    import socket
+    import ssl
+    from urllib.parse import urlsplit
+
+    from app.core.coros_region import DEFAULT_COROS_REGION
+    from app.services import coros_network
+
+    stages: list[dict] = []
+    root = resolve_data_root()
+    view = coros_network.describe(root)
+    eff = view["effective"]
+    stages.append(_stage("读取配置", True,
+                         f"{eff['display']}（来源 {eff['source']}）", mode=eff["mode"]))
+
+    target = urlsplit(DEFAULT_COROS_REGION.resource)
+    host, port = target.hostname or "mcpcn.coros.com", target.port or 443
+    hop_host, hop_port = (urlsplit(eff["url"]).hostname, urlsplit(eff["url"]).port) if eff["url"] else (host, port)
+    try:
+        with socket.create_connection((hop_host, hop_port), timeout=5):
+            stages.append(_stage("本地连接", True,
+                                 f"TCP 已连到 {hop_host}:{hop_port}"
+                                 + ("（代理）" if eff["url"] else "（直连目标）")))
+    except OSError as exc:
+        stages.append(_stage("本地连接", False, f"{type(exc).__name__}: {exc}"))
+        return {"stages": stages, "verdict": "connection_failed",
+                "note": "本地连接未建立，尚未向 COROS 发出任何请求"}
+
+    context = ssl.create_default_context()
+    try:
+        sock = socket.create_connection((hop_host, hop_port), timeout=8)
+        if eff["url"]:
+            crlf = chr(13) + chr(10)
+            request_head = (f"CONNECT {host}:{port} HTTP/1.1" + crlf
+                            + f"Host: {host}:{port}" + crlf + crlf)
+            sock.sendall(request_head.encode())
+            head = sock.recv(1024)
+            if b" 200 " not in head.split(crlf.encode())[0]:
+                sock.close()
+                stages.append(_stage("TLS 握手", False,
+                                     f"代理拒绝 CONNECT：{head.split(chr(13).encode())[0][:80]!r}"))
+                return {"stages": stages, "verdict": "proxy_refused",
+                        "note": "代理接受连接但拒绝转发到目标主机"}
+        with context.wrap_socket(sock, server_hostname=host):
+            stages.append(_stage("TLS 握手", True, f"已与 {host}:{port} 完成 TLS"))
+    except (OSError, ssl.SSLError) as exc:
+        stages.append(_stage("TLS 握手", False, f"{type(exc).__name__}: {exc}"))
+        return {"stages": stages, "verdict": "tls_failed",
+                "note": "TLS 未完成，仍未进入 COROS MCP 协议阶段"}
+
+    stages.append(_stage("MCP 服务", False, "需要有效 COROS 令牌，未在测试中调用（避免伪报成功）"))
+    return {
+        "stages": stages,
+        "verdict": "network_ok_auth_unknown",
+        "note": "网络链路已通；是否真的能同步取决于 COROS 授权状态，请勿把本结果当作同步成功",
+    }
 
 
 class CorosOAuthSourceIn(BaseModel):
@@ -207,6 +341,11 @@ def _job_out(job) -> dict:
         "scope": checkpoint.get("scope", "activities"),
         "approval_required": job.status == "running" and checkpoint.get("phase") == "approval_required",
         "mcp_dispatched_reads": checkpoint.get("mcp_dispatched_reads"),
+        # 错误分类：让用户/Agent 能区分"连不上 / 鉴权失败 / 返回不合格 / 只拿到一部分"，
+        # 而不是所有问题都显示成"数据源断连"（任务书 §11）。
+        "diagnosis": sync_diagnostics.diagnose(job.error_code, status=job.status).as_dict(),
+        "coverage": checkpoint.get("coverage"),
+        "window": checkpoint.get("window"),
     }
 
 
@@ -549,6 +688,8 @@ def trigger_sync(
         flows = _desktop_owner_flows(request)
         flow_id = trigger.approval_flow_id.hex
         flow = OwnerFlow(user.user_id, source.id, source.source_type.removesuffix("_mcp"), trigger.scope)
+        # 只读能力包：已被一键授权覆盖的日常读取不再逐项弹窗（未覆盖的仍走人工确认）。
+        flow.auto_decide = lambda binding: capability_bundle.allows(user.user_id, db, binding)
         flows.start(flow_id, flow)
         token = active_flow.set(flow)
         try:

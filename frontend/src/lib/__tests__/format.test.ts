@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatDateTimeInTimeZone,
+  formatCadence,
+  formatDecimal,
   formatDistanceMeters,
   formatDuration,
   formatHeartRate,
   formatPace,
+  formatStrideMeters,
+  formatTrainingEffect,
+  formatTrainingLoad,
   formatPercent,
   formatTimeZoneLabel,
   resolveTimeZone,
@@ -26,9 +31,36 @@ describe('format 基础格式化', () => {
     expect(formatDuration(null)).toBe('—');
   });
 
-  it('距离从米换算为 km 并保留一位小数', () => {
-    expect(formatDistanceMeters(13000)).toBe('13.0');
+  it('距离从米换算为 km 并保留两位小数（不足补零）', () => {
+    expect(formatDistanceMeters(13000)).toBe('13.00');
+    expect(formatDistanceMeters(800)).toBe('0.80');
+    expect(formatDistanceMeters(1234.5678)).toBe('1.23');
     expect(formatDistanceMeters(null)).toBe('—');
+    expect(formatDistanceMeters(Number.NaN)).toBe('—');
+  });
+
+  it('数值展示统一十进制四舍五入、补零，且与空值/零值区分', () => {
+    expect(formatDecimal(56.841018, 0)).toBe('57');
+    expect(formatDecimal(138.6, 0)).toBe('139');
+    expect(formatDecimal(2.400000095, 1)).toBe('2.4');
+    expect(formatDecimal(2, 1)).toBe('2.0');
+    expect(formatDecimal(1.263599975, 2)).toBe('1.26');
+    // 恰好一半时十进制四舍五入（half-up）：0.125 → 0.13、2.5 → 3
+    expect(formatDecimal(0.125, 2)).toBe('0.13');
+    expect(formatDecimal(2.5, 0)).toBe('3');
+    expect(formatDecimal(-0.125, 2)).toBe('-0.13');
+    // 1.005 的 double 实际是 1.00499999…，按双精度真值舍入为 1.00（不做“假进位”）
+    expect(formatDecimal(1.005, 2)).toBe('1.00');
+    expect(formatDecimal(1.0049999, 2)).toBe('1.00');
+    expect(formatDecimal(0, 2)).toBe('0.00');
+    expect(formatDecimal(null, 2)).toBe('—');
+    expect(formatDecimal(undefined, 1)).toBe('—');
+    expect(formatDecimal(Number.POSITIVE_INFINITY, 1)).toBe('—');
+    expect(formatDecimal(1e21, 0)).toBe('—');  // 超出定点可表示范围，不猜测
+    expect(formatTrainingLoad(56.841018)).toBe('57');
+    expect(formatCadence(138.6)).toBe('139');
+    expect(formatTrainingEffect(2.400000095)).toBe('2.4');
+    expect(formatStrideMeters(1.263599975)).toBe('1.26');
   });
 
   it('覆盖率以百分比展示，0 与 null 语义不同', () => {

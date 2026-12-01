@@ -452,13 +452,44 @@ def test_activity_tool_without_verified_response_stops_before_http(monkeypatch):
     assert error.value.code == "GATE_SHAPE_UNVERIFIED"
 
 
-def test_activity_enrichment_keeps_large_summary_sync_bounded(monkeypatch, activity_tools):
-    monkeypatch.setattr(client, "_wire_post", lambda *_a, **_kw: pytest.fail("HTTP reached"))
-    adapter = CorosMCPAdapter(token_provider=lambda: TOKEN)
-    records = [_rec(key=f"activity-{i}:100") for i in range(contract.MAX_ENRICHMENT_ACTIVITIES + 1)]
+def test_activity_enrichment_chunks_large_sync_instead_of_giving_up(monkeypatch, activity_tools):
+    """超过单次上限要分批补充，不是整批放弃。
 
-    assert adapter.enrich_activities(records) == {"COROS_ENRICHMENT_WINDOW_TOO_LARGE": len(records)}
-    assert all(row.laps is None and row.streams is None for row in records)
+    旧行为是 ``len(records) > MAX`` 时直接返回 ``COROS_ENRICHMENT_WINDOW_TOO_LARGE``
+    且一次 HTTP 都不发，实测导致任何正常区间同步（34 条）都拿不到详情。
+    新行为按上限切批：请求数仍然有界（ceil(n/上限)），不是无界放大。
+    """
+    adapter = CorosMCPAdapter(token_provider=lambda: TOKEN)
+    total = contract.MAX_ENRICHMENT_ACTIVITIES + 1
+    records = [_rec(key=f"activity-{i}:100") for i in range(total)]
+
+    batches: list[int] = []
+
+    def fake_batch(chunk, tools):
+        batches.append(len(chunk))
+        return {}
+
+    monkeypatch.setattr(adapter, "_enrich_batch", fake_batch)
+    assert adapter.enrich_activities(records) == {}
+    assert batches == [contract.MAX_ENRICHMENT_ACTIVITIES, 1]
+    assert sum(batches) == total
+
+
+def test_activity_enrichment_stops_chunking_when_authorization_lapses(monkeypatch, activity_tools):
+    """授权失效时必须停止后续批次，不能把剩下的批全部打一遍。"""
+    adapter = CorosMCPAdapter(token_provider=lambda: TOKEN)
+    records = [_rec(key=f"activity-{i}:100")
+               for i in range(contract.MAX_ENRICHMENT_ACTIVITIES * 3)]
+
+    batches: list[int] = []
+
+    def fake_batch(chunk, tools):
+        batches.append(len(chunk))
+        return {"AUTH_EXPIRED": 1}
+
+    monkeypatch.setattr(adapter, "_enrich_batch", fake_batch)
+    assert adapter.enrich_activities(records) == {"AUTH_EXPIRED": 1}
+    assert batches == [contract.MAX_ENRICHMENT_ACTIVITIES]
 
 
 def test_activity_tool_drift_stops_before_business_call(monkeypatch, activity_tools):

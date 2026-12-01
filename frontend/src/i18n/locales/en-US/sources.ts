@@ -1,6 +1,6 @@
 import type { Messages } from '../../types';
 
-const sources: Pick<Messages, 'dataLayout' | 'sourceStatus' | 'syncSummary' | 'sourcesPage' | 'syncApproval' | 'corosAuth' | 'garmin'> = {
+const sources: Pick<Messages, 'dataLayout' | 'sourceStatus' | 'syncSummary' | 'sourcesPage' | 'syncApproval' | 'corosAuth' | 'garmin' | 'capabilityBundle' | 'corosNetwork'> = {
   dataLayout: {
     tablistLabel: 'Data sections',
     eyebrow: 'Data',
@@ -68,6 +68,23 @@ const sources: Pick<Messages, 'dataLayout' | 'sourceStatus' | 'syncSummary' | 's
       pending: 'Pending',
       skipped: 'Skipped',
     },
+  },
+  capabilityBundle: {
+    title: 'Everyday data & analysis access (read-only)',
+    description: 'One grant covers registered read-only capabilities; later reads no longer prompt. High-risk writes and credential operations still require separate approval.',
+    coverage: '{granted}/{total} covered',
+    grantAll: 'Grant everyday data & analysis',
+    revokeAll: 'Revoke all read-only access',
+    revokeProvider: 'Revoke {provider}',
+    showDetail: 'Show scope',
+    hideDetail: 'Hide scope',
+    granted: 'Granted',
+    notGranted: 'Not granted',
+    changedCount: '{count} need reconfirmation',
+    statusGranted: 'Granted',
+    statusPending: 'Active after first confirmation',
+    statusChanged: 'Schema changed',
+    statusMissing: 'Not granted',
   },
   sourcesPage: {
     diagnostics: 'Advanced diagnostics',
@@ -199,6 +216,21 @@ const sources: Pick<Messages, 'dataLayout' | 'sourceStatus' | 'syncSummary' | 's
     cancelLogin: 'Cancel authorization',
     register: 'Add local source',
     refresh: 'Refresh Garmin status',
+  },
+  corosNetwork: {
+    title: 'COROS network',
+    description: 'Choose how COROS connects outbound. The test only checks the network path, not data sync.',
+    mode: 'Connection mode',
+    effective: 'In effect',
+    proxy: 'Proxy address',
+    username: 'Username',
+    usernameOptional: 'Username (optional)',
+    password: 'Password',
+    passwordHint: 'Password (optional)',
+    save: 'Save settings',
+    test: 'Test connection',
+    resetAuto: 'Back to auto',
+    passwordStored: 'Proxy password is stored encrypted and never displayed',
   },
 };
 

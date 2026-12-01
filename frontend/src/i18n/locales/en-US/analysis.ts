@@ -183,6 +183,8 @@ const analysis = {
   thresholdCard: {
     hMin: '{hours} h {minutes} min',
     min: '{minutes} min',
+    minutesSeconds: '{minutes} min {seconds} s',
+    axisMinutes: 'Minutes',
     notAssessable: 'Not assessable',
     perSampleMeasured: 'Per-sample measured',
     avgHrApproximation: 'Avg-HR approximation',

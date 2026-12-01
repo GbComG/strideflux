@@ -13,6 +13,7 @@ import json
 import math
 import re
 import threading
+from pathlib import Path
 import time
 import traceback
 from collections import deque
@@ -459,7 +460,7 @@ class ToolRegistry:
             return [dict(name=s.name, description=s.description, parameters=copy.deepcopy(s.parameters),
                          permission_scope=s.permission_scope, timeout_s=s.timeout_s, max_items=s.max_items)
                     for s in self._tools.values()
-                    if s.name in self._allowed_tools and s.permission_scope == "user:read"
+                    if s.name in self._allowed_tools and s.permission_scope in EXPOSED_SCOPES
                     and (include_disabled or s.enabled)]
 
     def openai_tool_schemas(self) -> list[dict[str, Any]]:
@@ -576,8 +577,8 @@ class ToolRegistry:
             return finish(ErrorCode.NOT_FOUND, "工具未注册", "denied")
         if not spec.enabled:
             return finish(ErrorCode.FORBIDDEN, "工具已禁用", "denied")
-        if spec.name not in self._allowed_tools or spec.permission_scope != "user:read":
-            return finish(ErrorCode.FORBIDDEN, "工具不在只读授权清单内", "denied")
+        if spec.name not in self._allowed_tools or spec.permission_scope not in EXPOSED_SCOPES:
+            return finish(ErrorCode.FORBIDDEN, "工具不在授权清单内", "denied")
         if len(args) > 1 or (args and kwargs):
             return finish(ErrorCode.VALIDATION_ERROR, "参数必须为单个 JSON object", "rejected")
         params = args[0] if args else kwargs
@@ -601,8 +602,8 @@ class ToolRegistry:
             if current is None:
                 return finish(ErrorCode.NOT_FOUND, "工具已注销", "denied")
             if (not current.enabled or current.name not in self._allowed_tools
-                    or current.permission_scope != "user:read"):
-                return finish(ErrorCode.FORBIDDEN, "工具当前未获只读授权", "denied")
+                    or current.permission_scope not in EXPOSED_SCOPES):
+                return finish(ErrorCode.FORBIDDEN, "工具当前未获授权", "denied")
             if current is not spec:
                 return finish("TOOL_CONFIGURATION_CHANGED", "工具配置已变更，请重新调用", "rejected")
             if not self._slots.acquire(blocking=False):
@@ -690,10 +691,21 @@ class ToolRegistry:
             self._executor.shutdown(wait=False, cancel_futures=True)
 
 
+#: Agent 可用的工具白名单：训练数据只读 + 训练资产（含草稿写入）。
+#: 草稿写入只能生成 ``confirmed_by_user=False`` 的版本，正式生效仍需用户确认。
 AGENT_READ_TOOLS = frozenset({
     "activities_query", "activity_detail", "activity_stream", "stats_compute", "personal_best",
     "training_load", "performance", "plan_progress", "vendor_health", "training_context",
+    "training_asset_index", "plan_read", "log_read", "log_append", "plan_check", "plan_save_draft",
+    "weekly_review_generate", "monthly_review_generate", "session_check",
+    "compare_training_periods", "remember_profile_fact", "distance_performance",
+    "training_rule_review",
+    # RunnerData 扩展：DSH 原生有 read/write/edit/glob/grep，但没有删除/复制/移动/建目录。
+    "file_copy", "file_move", "file_delete", "directory_create",
 })
+
+#: 暴露给模型的作用域：只读 + 仅草稿写入（正式生效必须用户确认）。
+EXPOSED_SCOPES = frozenset({"user:read", "user:write:draft"})
 
 _registry: ToolRegistry | None = None
 _registry_lock = threading.Lock()
@@ -703,10 +715,19 @@ def get_tool_registry() -> ToolRegistry:
     global _registry
     with _registry_lock:
         if _registry is None:
+            from app.core.data_root import resolve_data_root
             from app.tools.builtin import register_builtin_tools
+            from app.tools.training_asset_tools import asset_root, register_training_asset_tools
 
             _registry = ToolRegistry(allowed_tools=AGENT_READ_TOOLS)
             register_builtin_tools(_registry)
+            register_training_asset_tools(_registry, root=asset_root(resolve_data_root()))
+            from app.tools.file_tools import register_file_tools
+
+            register_file_tools(_registry)
+            from app.tools.session_tools import register_session_tools
+
+            register_session_tools(_registry)
         return _registry
 
 

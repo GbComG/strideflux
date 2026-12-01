@@ -6,11 +6,11 @@ VSVersionInfo(
     StringFileInfo([StringTable('080404b0', [
       StringStruct('CompanyName', 'GbComG'),
       StringStruct('FileDescription', '长风赴遥 · StrideFlux'),
-      StringStruct('FileVersion', '1.5.0'),
+      StringStruct('FileVersion', '1.5.1'),
       StringStruct('InternalName', 'RunnerData'),
       StringStruct('LegalCopyright', 'Copyright (c) 2026 GbComG'),
       StringStruct('OriginalFilename', 'RunnerData.exe'),
       StringStruct('ProductName', '长风赴遥 · StrideFlux'),
-      StringStruct('ProductVersion', '1.5.0')])]),
+      StringStruct('ProductVersion', '1.5.1')])]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])
   ])

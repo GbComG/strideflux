@@ -24,10 +24,31 @@ def lock_conversation(user_id: int, db: Session, conversation_id: int) -> AgentC
     return conversation(user_id, db, conversation_id) if matched else None
 
 
+def rename_conversation(user_id: int, db: Session, conversation_id: int, title: str) -> AgentConversation | None:
+    row = conversation(user_id, db, conversation_id)
+    if row is None:
+        return None
+    row.title = title[:128]
+    db.flush()
+    return row
+
+
+def delete_conversation(user_id: int, db: Session, conversation_id: int) -> bool:
+    row = conversation(user_id, db, conversation_id)
+    if row is None:
+        return False
+    db.delete(row)          # messages/tool_calls 由 ORM 级联删除
+    db.flush()
+    return True
+
+
 def conversations(
     user_id: int, db: Session, limit: int, before: tuple[datetime, int] | None,
+    *, query: str | None = None,
 ) -> list[AgentConversation]:
     stmt = scoped(user_id, select(AgentConversation), AgentConversation)
+    if query:
+        stmt = stmt.where(AgentConversation.title.ilike(f"%{query}%"))
     if before:
         timestamp, row_id = before
         stmt = stmt.where(or_(

@@ -114,6 +114,10 @@ def create(user_id: int, db: Session, payload: ProfileCreate) -> ModelProfile:
     _apply(row, payload.model_dump(exclude={"api_key"}), payload.api_key.get_secret_value() if payload.api_key else None)
     db.add(row)
     _flush(db)
+    # 第一条启用的模型配置若还没有任何全局默认，直接成为默认：这样“配置并启用”就等于
+    # “Agent 可用”，不会出现模型列表里明明有启用项、对话却报“尚未配置可用模型”的割裂状态。
+    if row.enabled and repo.route(user_id, db, "system") is None:
+        repo.assign(user_id, db, row.id)
     return row
 
 
@@ -122,6 +126,9 @@ def edit(user_id: int, db: Session, profile_id: int, payload: ProfilePatch) -> M
     row = profile_or_404(user_id, db, profile_id)
     _apply(row, payload.model_dump(exclude_unset=True, exclude={"api_key"}), payload.api_key.get_secret_value() if payload.api_key else None)
     _flush(db)
+    # 与新建同口径：把唯一/第一个启用的配置启用时，如果还没有全局默认，就补上默认路由。
+    if row.enabled and repo.route(user_id, db, "system") is None:
+        repo.assign(user_id, db, row.id)
     return row
 
 

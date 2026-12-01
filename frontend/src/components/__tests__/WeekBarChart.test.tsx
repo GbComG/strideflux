@@ -34,8 +34,8 @@ describe('WeekBarChart', () => {
 
   it('有值日显示当天桶值，当前日高亮', () => {
     render(<WeekBarChart slots={slots} />);
-    expect(within(screen.getByTestId('week-slot-2026-11-16')).getByText('5.0 km')).toBeInTheDocument();
-    expect(within(screen.getByTestId('week-slot-2026-11-18')).getByText('8.0 km')).toBeInTheDocument();
+    expect(within(screen.getByTestId('week-slot-2026-11-16')).getByText('5.00 km')).toBeInTheDocument();
+    expect(within(screen.getByTestId('week-slot-2026-11-18')).getByText('8.00 km')).toBeInTheDocument();
     expect(screen.getByTestId('week-slot-2026-11-18')).toHaveAttribute('data-kind', 'recorded');
   });
 });

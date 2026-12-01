@@ -31,7 +31,7 @@ from app.services.activities import (
     garmin_lap_metrics,
     get_activity_service,
 )
-from app.services.hr_zones import compute_hr_zones
+from app.services.hr_zones import compute_hr_zones, display_zones
 
 router = APIRouter(tags=["activities"])
 
@@ -187,7 +187,7 @@ def get_activity(user: CurrentUser, db: DbSession, activity_id: int) -> Activity
     profile = users_repo.get_profile(user.user_id, db)
     if profile is not None:
         try:
-            hr_zones = compute_hr_zones(profile)
+            hr_zones = display_zones(compute_hr_zones(profile))
         except ValueError:
             hr_zones = None
     return ActivityDetailOut(

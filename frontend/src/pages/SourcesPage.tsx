@@ -11,8 +11,10 @@ import type { SourceSyncState } from '../components/SourceStatusList';
 import TrainingSyncSummary from '../components/TrainingSyncSummary';
 import StatusBadge from '../components/StatusBadge';
 import TimeZoneBadge from '../components/TimeZoneBadge';
+import CapabilityBundleCard from '../features/sources/CapabilityBundleCard';
 import GarminSidecarCard from '../features/sources/GarminSidecarCard';
 import CorosAuthorizationCard from '../features/sources/CorosAuthorizationCard';
+import CorosNetworkSettings from '../features/sources/CorosNetworkSettings';
 import SyncApprovalCard from '../features/sources/SyncApprovalCard';
 import { DISABLED_CAPABILITIES } from '../api/capabilities';
 import { translate, useI18n, type MessageKey } from '../i18n';
@@ -158,7 +160,9 @@ export default function SourcesPage() {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)] xl:items-start">
         <div className="min-w-0 space-y-5">
+          <CapabilityBundleCard />
           <CorosAuthorizationCard onChanged={reload} />
+          <CorosNetworkSettings />
           {Object.entries(flows).map(([sourceId, flowId]) => (
             <SyncApprovalCard key={flowId} sourceId={Number(sourceId)} flowId={flowId}
               sourceName={data?.items.find((source) => source.id === Number(sourceId))?.name} />

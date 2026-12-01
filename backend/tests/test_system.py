@@ -9,7 +9,11 @@ def test_health_returns_200_and_ok(client, prepared_database):
     body = response.json()
     assert body["status"] == "ok"
     assert body["db"] == "ok"
-    assert body["version"] == "1.5.0"
+    # 版本号随发布递增：这里断言"与 Settings 一致"，而不是钉死某个字面量，
+    # 否则每次发版都要改测试（2026-12-01 1.5.1 发版时就被钉死过）。
+    from app.core.config import Settings
+
+    assert body["version"] == Settings().APP_VERSION
     assert body["migration"] not in ("", "unknown")
     assert response.headers.get("X-Request-Id")
 

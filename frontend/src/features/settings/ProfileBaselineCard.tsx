@@ -19,9 +19,13 @@ import { useI18n, translate } from '../../i18n';
  * 自定义区间（manual 模型的 hr_zones）本期不在界面编辑，保持后端现值。
  */
 
+/**
+ * 区间模型选项：产品默认按心率储备（HRR / Karvonen）计算。
+ * 旧的 `percent_max`（最大心率百分比）不再是可选基准：后端读取该历史值时也按 HRR 解释，
+ * 因此这里不再提供该选项，避免“界面上能选、实际不生效”的口径分裂。
+ */
 function hrZoneModelOptions(): { value: HrZoneModel; label: string }[] {
   return [
-    { value: 'percent_max', label: translate('profileBaselineCard.percentMaxHeartRate') },
     { value: 'karvonen', label: translate('profileBaselineCard.heartRateReserveKarvonen') },
     { value: 'lthr', label: translate('profileBaselineCard.lactateThresholdHeartRate') },
     { value: 'manual', label: translate('profileBaselineCard.customZoneBoundaries') },
@@ -57,7 +61,8 @@ function draftFromProfile(profile: Profile): Draft {
     hrRest: profile.hr_rest === null ? '' : String(profile.hr_rest),
     hrLthr: profile.hr_lthr === null ? '' : String(profile.hr_lthr),
     timezone: profile.timezone,
-    model: profile.hr_zone_model,
+    // 历史值 percent_max 按 HRR 解释（后端同样映射），界面显示实际生效的基准。
+    model: profile.hr_zone_model === 'percent_max' ? 'karvonen' : profile.hr_zone_model,
     units: profile.preferred_units,
     weekStart: String(profile.week_start),
     excludeSimulated: profile.exclude_simulated,
@@ -143,13 +148,12 @@ function buildPayload(draft: Draft): BuiltPayload {
 /** 当前模型还缺哪些基线字段（仅作界面指引，不替代后端 409 判定） */
 function missingBaselineFields(draft: Draft): string[] {
   const missing: string[] = [];
-  if (draft.model === 'percent_max') {
-    if (!draft.hrMax.trim()) missing.push(translate('profileBaselineCard.maximumHeartRateHr'));
-  } else if (draft.model === 'karvonen') {
+  if (draft.model === 'karvonen') {
+    // HRR = HRmax − HRrest：两个参数都必需，缺失时不回退到最大心率百分比。
     if (!draft.hrMax.trim()) missing.push(translate('profileBaselineCard.maximumHeartRateHr'));
     if (!draft.hrRest.trim()) missing.push(translate('profileBaselineCard.restingHeartRateHr'));
   } else if (draft.model === 'lthr') {
-    if (!draft.hrLthr.trim() && !draft.hrMax.trim()) missing.push(translate('profileBaselineCard.lactateThresholdHeartRate3'));
+    if (!draft.hrLthr.trim()) missing.push(translate('profileBaselineCard.lactateThresholdHeartRate3'));
   } else {
     missing.push(translate('profileBaselineCard.customZoneBoundariesBackend'));
   }
@@ -367,6 +371,9 @@ export default function ProfileBaselineCard() {
                   </option>
                 ))}
               </select>
+              <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
+                {t('profileBaselineCard.hrrExplanation')}
+              </p>
             </div>
             <div>
               <label className={LABEL_CLASS} htmlFor="profile-units">
