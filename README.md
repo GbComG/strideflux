@@ -15,14 +15,14 @@ compute training metrics deterministically, and let an AI agent explain them wit
 
 ---
 
-## 这是什么
+## 他能做什么
 
 StrideFlux 把散落在不同平台上的跑步记录收回到**你自己的电脑**上：统一成一套活动模型，
 用确定性代码算出统计与分段，再让 AI Agent 在这些真实数字上做解释和复盘。
 它**不是**云 SaaS，**不是**社交跑步平台，也不会上传你的训练记录。
 
 适合这样的用户：同时使用 Garmin 和 COROS（或还有手工记录）、希望数据留在本机、
-不想只看厂商 App 的单一指标、又想让 AI 帮忙复盘但**不接受 AI 编数字**。
+不想只看厂商 App 的单一指标、想让 AI 帮忙复盘但又**不接受 AI 编数字**。
 
 > `RunnerData` 是本项目的内部工程名；对外产品名与安装包名为「长风赴遥 · StrideFlux」。
 
